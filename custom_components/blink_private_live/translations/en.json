@@ -1,0 +1,47 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Blink Private Live",
+        "description": "Use your existing Blink login. Blink Multiview adds a read-only dashboard with snapshots and live groups. Set the limit to the number you want to watch together. Start with two. Enable direct WebRTC for White models separately in Configure.",
+        "data": {
+          "show_dashboard": "Show Blink Multiview in the admin sidebar",
+          "max_live_cameras": "Maximum simultaneous cameras (1–10)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Blink Private Live is already configured."
+    },
+    "error": {
+      "dashboard_conflict": "The /blink-multiview path is in use. Clear this option to keep the existing dashboard.",
+      "dashboard_unavailable": "The Home Assistant dashboard service is unavailable. Clear this option to use the cameras alone.",
+      "invalid_limit": "Choose a whole number from 1 to 10."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Live view settings",
+        "description": "Blink Multiview creates a read-only dashboard from your cameras. Clear the option to remove it. The default allows one camera at a time. A live dashboard can wake several cameras at once. Blink may refuse simultaneous views. Start with two. Lowering the limit lets existing sessions finish.\n\nFor a White camera on the Blink RMS service, enable direct Blink WebRTC. This experimental option applies to all cameras with model code white. It uses your existing Blink access token with the Blink camera API and api.prod.signalling.blink.amazon.dev over verified TLS. Your browser shares WebRTC connection information with Blink. Close viewers before saving. Changing this switch reloads Blink Private Live.\n\nThe fields below the switch are for the older relay only. Direct WebRTC ignores them. Saved approval for the older relay? {saved}.\n\nUnverified names for local comparison only\n\n`{pending}`\n\nLeave the hostname blank. Only approve a hostname after independent confirmation that Blink operates it.",
+        "data": {
+          "show_dashboard": "Show Blink Multiview in the admin sidebar",
+          "max_live_cameras": "Maximum simultaneous cameras (1–10)",
+          "white_webrtc": "Use direct Blink WebRTC for White cameras (experimental)",
+          "white_host": "Exact hostname without a port or path",
+          "verified": "I independently verified that this exact hostname belongs to Blink",
+          "clear": "Remove the saved approval"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a complete DNS hostname without a wildcard, IP address, URL, port or path.",
+      "verification_required": "Confirm independent verification before approving this hostname.",
+      "conflict": "Leave the hostname blank to remove the saved approval.",
+      "choose_route": "For direct WebRTC, leave the relay hostname blank and the verification box unchecked.",
+      "invalid_limit": "Choose a whole number from 1 to 10.",
+      "dashboard_conflict": "The /blink-multiview path is in use. Clear this option to keep the existing dashboard.",
+      "dashboard_unavailable": "The Home Assistant dashboard service is unavailable. Clear this option to use the cameras alone."
+    }
+  }
+}
