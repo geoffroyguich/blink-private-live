@@ -11,6 +11,8 @@ from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import DOMAIN, SHOW_DASHBOARD, WHITE_WEBRTC
 from .slots import SessionSlots, configured_limit
+from .snapshots import PhotoQueue, register
+from .security import register_security
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.CAMERA]
@@ -26,26 +28,35 @@ class LiveContext:
     limit_listeners: set = field(default_factory=set, repr=False)
     dashboard_cameras: set = field(default_factory=set, repr=False)
     dashboard: object | None = field(default=None, repr=False)
+    photos: PhotoQueue | None = field(default=None, repr=False)
     server_memories: list[dict] = field(default_factory=list, repr=False)
 
 
+async def async_setup(hass, config):
+    register(hass)
+    register_security(hass)
+    return True
+
+
 def _sync_dashboard(hass, context, enabled):
-    """An optional UI failure must leave the camera entities usable."""
+    """Only the integration's single generated panel is ours to manage."""
     try:
-        if enabled and context.dashboard is None:
+        panel = context.dashboard
+        if enabled and panel is None:
             from .dashboard import Multiview
-            dashboard = Multiview(hass, context)
-            if problem := dashboard.install():
+            panel = Multiview(hass, context)
+            if problem := panel.install():
                 _LOGGER.warning("Could not add Blink Multiview (%s)", problem)
-                return
-            context.dashboard = dashboard
-        elif not enabled and context.dashboard is not None:
-            context.dashboard.remove()
-            context.dashboard = None
-        elif enabled:
-            context.dashboard.changed()
+            else:
+                context.dashboard = panel
+        elif panel is not None:
+            if enabled:
+                panel.changed()
+            else:
+                panel.remove()
+                context.dashboard = None
     except Exception as exc:
-        _LOGGER.warning("Blink Multiview is unavailable (%s)", type(exc).__name__)
+        _LOGGER.warning("Blink Multiview unavailable (%s)", type(exc).__name__)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -59,8 +70,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady("No loaded official Blink cameras found")
     context = LiveContext(source_ids, SessionSlots(configured_limit(entry.options)))
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = context
+    context.photos = PhotoQueue(hass, entry, context)
 
     async def _stop_live_views(_event) -> None:
+        context.photos.close()
         # Home Assistant does not unload integrations when it shuts down, so end any
         # running live view here while Blink can still be told to stop.
         await asyncio.gather(*(relay.close() for relay in tuple(context.relays)), return_exceptions=True)
@@ -73,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         raise
     entry.async_on_unload(stop_listener)
+    context.photos.attach()
     _sync_dashboard(hass, context, entry.options.get(SHOW_DASHBOARD) is True)
     entry.async_on_unload(lambda: _sync_dashboard(hass, context, False))
     direct = entry.options.get(WHITE_WEBRTC) is True

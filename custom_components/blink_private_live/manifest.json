@@ -1,7 +1,7 @@
 {
   "domain": "blink_private_live",
   "name": "Blink Private Live",
-  "version": "0.1.11",
+  "version": "0.1.14",
   "config_flow": true,
   "dependencies": [
     "blink",

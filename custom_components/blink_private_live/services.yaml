@@ -1,0 +1,60 @@
+refresh_snapshots:
+  name: Refresh snapshots
+  description: Request a new photo on the selected Private Live cameras. Skips live cameras. Requires admin access.
+  target:
+    entity:
+      integration: blink_private_live
+      domain: camera
+
+set_system_armed:
+  name: Set Blink system arming
+  description: Change arming for an entire Blink system, including its other cameras. Requires a signed-in administrator.
+  fields:
+    camera:
+      name: Private Live camera in this system
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: blink_private_live
+              domain: camera
+    control:
+      name: Matching Blink system
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: blink
+              domain: alarm_control_panel
+    enabled:
+      name: Arm system
+      description: Turn on to arm away or off to disarm the whole system.
+      required: true
+      selector:
+        boolean:
+
+set_camera_motion:
+  name: Set Blink camera motion detection
+  description: Change motion detection for one Blink camera. Requires a signed-in administrator.
+  fields:
+    camera:
+      name: Private Live camera
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: blink_private_live
+              domain: camera
+    control:
+      name: Matching motion detection switch
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: blink
+              domain: switch
+    enabled:
+      name: Enable motion detection
+      required: true
+      selector:
+        boolean:
