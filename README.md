@@ -6,6 +6,8 @@ See your Blink cameras in Home Assistant using your existing official Blink inte
 
 [Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
+**[Guide en français (PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
+
 ## What's new since v0.1.14
 
 - **Snapshots** opens first. Refresh one thumbnail or all of them. Tapping a photo here leaves the viewer closed.
