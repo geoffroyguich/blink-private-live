@@ -1,6 +1,8 @@
 """Optional generated Lovelace panel. Nothing is persisted in dashboard storage."""
 from __future__ import annotations
 
+import json
+
 from homeassistant.components import frontend
 from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_YAML
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
@@ -8,6 +10,7 @@ from homeassistant.helpers.json import cached_json_fragment
 
 from .const import DASHBOARD_PATH as PATH
 from .slots import MAX_CAMERAS
+from .security import Bindings, bindings
 
 TITLE = "Blink Multiview"
 
@@ -21,27 +24,242 @@ def _button(name, target, icon):
     }
 
 
-def _grid(items, *, live):
-    n = len(items)
-    columns = min(n, 2 if n <= 4 else 3 if n <= 6 else 4)
+def _refresh(items, *, group=False):
+    count = len(items)
+    tap = {
+        "action": "perform-action", "perform_action": "blink_private_live.refresh_snapshots",
+        "target": {"entity_id": list(items)},
+    }
+    if group:
+        tap["confirmation"] = {
+            "text": f"Request new photos from {count} cameras? This can wake each one. Live or offline cameras are skipped."
+        }
     return {
-        "type": "grid", "columns": columns, "square": False,
-        "cards": [{
+        "type": "button", "name": f"Refresh all {count}" if group else "Refresh photo",
+        "icon": "mdi:refresh", "icon_height": "30px" if group else "20px",
+        "show_state": False, "tap_action": tap, "hold_action": {"action": "none"},
+        "double_tap_action": {"action": "none"},
+    }
+
+
+def _grid(items, *, live, labels=None, phone=False):
+    n = len(items)
+    columns = min(n, 2 if phone or n <= 4 else 3 if n <= 6 else 4)
+    cards = []
+    for entity_id in items:
+        picture = {
             "type": "picture-entity", "entity": entity_id,
             "camera_view": "live" if live else "auto",
             "show_state": False, "show_name": True, "aspect_ratio": "16:9", "fit_mode": "contain",
             "tap_action": {"action": "none" if live else "more-info"},
             "hold_action": {"action": "none"},
-        } for entity_id in items],
+        }
+        if live:
+            cards.append(picture)
+        else:
+            # Use the same short display label as Status. Never rename the entity.
+            name = (labels or {}).get(entity_id, entity_id)
+            picture["name"] = name
+            tile = []
+            refresh = _refresh([entity_id])
+            if phone:
+                picture["show_name"] = False
+                tile.append({"type": "heading", "heading_style": "title", "heading": name})
+                refresh["show_icon"] = False
+            tile.extend([picture, refresh])
+            cards.append(_stack(*tile))
+    return {"type": "grid", "columns": columns, "square": False, "cards": cards}
+
+
+def _snapshots(items, labels):
+    """Complementary native screen conditions also work at fractional widths.
+
+    Only stills use this layout. The live subviews keep exactly one player
+    per camera, including while rotating the phone.
+    """
+    wide = "(min-width: 768px)"
+    return [
+        {"type": "conditional",
+         "conditions": [{"condition": "screen", "media_query": query}],
+         "card": _grid(items, live=False, labels=labels, phone=phone)}
+        for query, phone in (("not all and " + wide, True), (wide, False))
+    ]
+
+
+def _progress(items):
+    # Fixed text only. Camera names and raw Blink fields never become template code.
+    return """
+{% set ns = namespace(wait=0, changed=0, skip=0, failed=0, old=0) -%}
+{% for e in """ + json.dumps(items) + """ -%}
+{% set s = state_attr(e, 'snapshot_refresh') -%}
+{% if s in ['Queued','Requesting photo','Waiting for photo'] -%}
+{% set ns.wait = ns.wait + 1 -%}
+{% elif s == 'Image changed' -%}
+{% set ns.changed = ns.changed + 1 -%}
+{% elif s in ['Skipped','Skipped live view','Skipped unavailable'] -%}
+{% set ns.skip = ns.skip + 1 -%}
+{% elif s == 'Request failed' -%}
+{% set ns.failed = ns.failed + 1 -%}
+{% elif s == 'Update unconfirmed' -%}
+{% set ns.old = ns.old + 1 -%}
+{% endif -%}
+{% endfor -%}
+{% if ns.wait + ns.changed + ns.skip + ns.failed + ns.old > 0 %}
+**Recent refreshes** · {{ ns.changed }} changed{% if ns.wait %} · {{ ns.wait }} pending{% endif %}{% if ns.skip %} · {{ ns.skip }} skipped{% endif %}{% if ns.failed %} · {{ ns.failed }} failed{% endif %}{% if ns.old %} · {{ ns.old }} unconfirmed{% endif %}
+{% endif %}"""
+
+
+# All photos are served by the existing camera entity from BlinkPy's local cache.
+# Never embed an image URL or access token in dashboard configuration.
+def _thumbnail(entity):
+    return {
+        "type": "picture-entity", "entity": entity, "camera_view": "auto",
+        "show_name": False, "show_state": False, "aspect_ratio": "16:9", "fit_mode": "contain",
+        **{key: {"action": "none"} for key in ("tap_action", "hold_action", "double_tap_action")},
     }
+
+
+def _stack(*cards, title=None, row=False):
+    stack = {"type": "horizontal-stack" if row else "vertical-stack", "cards": list(cards)}
+    if title:
+        stack["title"] = title
+    return stack
+
+
+def _text(content, title=None):
+    card = {"type": "markdown", "content": content}
+    if title:
+        card["title"] = title
+    return card
+
+
+def _name(value, fallback):
+    """Keep display names out of executable expressions and template content."""
+    if not isinstance(value, str) or any(char in value for char in "{}"):
+        return fallback
+    return " ".join(value.split())[:96] or fallback
+
+
+# The only substitutions in templates are HA entity IDs, never user-defined labels.
+_STATUS = """{% set e = ENTITY -%}
+{% set status = state_attr(e, 'blink_connectivity') or 'Unknown' -%}
+{% set stamp = as_timestamp(state_attr(e, 'snapshot_time'), none) -%}
+{% set age = ((as_timestamp(now()) - stamp) / 60) | int if stamp != none else -1 -%}
+{% if is_state(e, 'unavailable') %}**Source unavailable**{% elif status == 'Online' %}Last report · **Online**{% elif status == 'Offline' %}Last report · **Offline**{% else %}**Connection unknown**{% endif %}
+
+Snapshot age<br>**{% if age < 0 %}Unknown{% elif age < 1 %}Just now{% elif age < 60 %}{{ age }} min ago{% elif age < 1440 %}{{ age // 60 }} h {{ age % 60 }} min ago{% else %}{{ age // 1440 }} d {{ (age % 1440) // 60 }} h ago{% endif %}**"""
+_METRICS = """{% set e = ENTITY -%}
+{% set battery = state_attr(e, 'blink_battery') or 'Unknown' -%}
+{% set wifi = state_attr(e, 'blink_wifi_dbm') -%}
+{% set sync = state_attr(e, 'blink_sync_signal') -%}
+{% set temp = state_attr(e, 'blink_temperature') -%}
+<ha-icon icon="mdi:{{ 'battery-alert' if battery == 'Low' else 'battery-check-outline' if battery == 'OK' else 'battery-unknown' }}"></ha-icon> Battery · **{{ battery }}**
+
+<ha-icon icon="mdi:thermometer"></ha-icon> Temp · **{% if temp is number %}{{ temp }} {{ state_attr(e, 'blink_temperature_unit') }}{% else %}Unknown{% endif %}**
+
+<ha-icon icon="mdi:wifi"></ha-icon> Wi-Fi · **{% if wifi is number %}{{ wifi | int }} dBm{% else %}Unknown{% endif %}**
+
+<ha-icon icon="mdi:access-point"></ha-icon> Sync signal · **{{ sync if sync is number else 'Unknown' }}**"""
+
+
+def _status_card(entity, name):
+    left = _stack(_thumbnail(entity), _text(_STATUS.replace("ENTITY", json.dumps(entity))))
+    right = _text(_METRICS.replace("ENTITY", json.dumps(entity)))
+    return _stack(_stack(left, right, row=True), title=name)
+
+
+def _readout(key, active, off, yes, no):
+    if not key:
+        return "Unavailable"
+    return ("{% if is_state(" + json.dumps(key) + ", '" + active + "') %}" + yes
+            + "{% elif is_state(" + json.dumps(key) + ", '" + off + "') %}" + no
+            + "{% else %}Unavailable{% endif %}")
+
+
+def _control(entity, control, label, *, system):
+    """Explicit arm/disarm and on/off. Never toggle an unknown or stale target."""
+    if not control:
+        return _text("System control unavailable" if system else "Motion control unavailable")
+    choices = []
+    for enabled in (True, False):
+        if system:
+            visible = "disarmed" if enabled else "armed_away"
+            action = "Arm system" if enabled else "Disarm system"
+            text = (f"{'Arm' if enabled else 'Disarm'} {label}? This affects the entire Blink "
+                    "system, including any cameras hidden from this dashboard.")
+            icon = "shield-lock-outline" if enabled else "shield-off-outline"
+            service = "set_system_armed"
+        else:
+            visible = "off" if enabled else "on"
+            action = "Enable motion" if enabled else "Disable motion"
+            text = (f"{'Enable' if enabled else 'Disable'} motion detection on {label}? "
+                    "This changes one camera and leaves system arming unchanged.")
+            icon = "motion-sensor" if enabled else "motion-sensor-off"
+            service = "set_camera_motion"
+        button = {
+            "type": "button", "name": action, "show_state": False,
+            "icon": "mdi:" + icon, "icon_height": "22px",
+            "tap_action": {
+                "action": "perform-action", "perform_action": "blink_private_live." + service,
+                "data": {"camera": entity, "control": control, "enabled": enabled},
+                "confirmation": {"text": text},
+            },
+            "hold_action": {"action": "none"}, "double_tap_action": {"action": "none"},
+        }
+        choices.append({"type": "conditional", "conditions": [
+            {"condition": "state", "entity": control, "state": visible}
+        ], "card": button})
+    return _stack(*choices)
+
+
+def _security_view(cameras, controls, names):
+    groups = {}
+    for _, name, entity in cameras:
+        binding = controls.get(entity, Bindings())
+        groups.setdefault(binding.alarm, []).append((entity, name, binding))
+    cards = []
+    for alarm, rows in groups.items():
+        label = names.get(alarm, "System unavailable")
+        if label.startswith("blink "):
+            label = "Blink " + label[6:]
+        body = []
+        if alarm:
+            state = _readout(alarm, "armed_away", "disarmed", "Armed", "Disarmed")
+            members = ", ".join(name for _, name, _ in rows[:5])
+            if len(rows) > 5:
+                members += f" and {len(rows) - 5} more"
+            scope = f"{label} ({members})"
+            body.append(_stack(
+                _text('<ha-icon icon="mdi:shield-outline"></ha-icon> **' + state + '**'),
+                _control(rows[0][0], alarm, scope, system=True), row=True
+            ))
+        else:
+            body.append(_text("The system could not be matched. Reload this dashboard once Blink is available."))
+        for entity, name, binding in rows:
+            motion = _readout(binding.motion, "on", "off", "Detected", "Clear")
+            switch = _readout(binding.switch, "on", "off", "On", "Off")
+            body.append(_stack(
+                _stack(_thumbnail(entity), _text("Motion · **" + motion + "**")),
+                _stack(_text("Detection · **" + switch + "**", title=name),
+                       _control(entity, binding.switch, name, system=False)), row=True
+            ))
+        cards.append(_stack(*body, title=label))
+    return _tab("security", "Security", cards)
+
+
+def _tab(path, title, cards):
+    return {"title": title, "path": path, "type": "masonry",
+            "cards": cards or [_text("No visible Blink Private Live cameras.")]}
+
+
+def _status_view(cameras):
+    return _tab("status", "Status", [_status_card(entity, name) for _, name, entity in cameras])
 
 
 def _view(path, title, cards):
     view = {"type": "panel", "title": title, "path": path,
             "cards": [{"type": "vertical-stack", "cards": cards}]}
-    if path == "home":
-        view["icon"] = "mdi:cctv"
-    else:
+    if path != "home":
         view.update(subview=True, back_path=f"/{PATH}/home")
     return view
 
@@ -51,12 +269,14 @@ def _notice(needed, limit):
         f"**Camera limit is {limit}.** This group needs {needed}. "
         "In Settings → Devices & services → Blink Private Live → Configure, "
         f"set **Maximum simultaneous cameras** to {needed} or more. "
-        "Return to Snapshots and refresh the dashboard after saving."
+        "Return to Cameras and refresh the dashboard after saving."
     )
 
 
-def build_dashboard(items, limit):
-    """Use entity IDs only. Home Assistant resolves the names in the viewer."""
+def build_dashboard(items, limit, *, cameras=None, controls=None, names=None):
+    """Render three named tabs. All live groups stay hidden subviews."""
+    if cameras is None:
+        cameras = [(True, entity, entity) for entity in items]
     count = len(items)
     groups = []
     if count >= 3:
@@ -78,9 +298,9 @@ def build_dashboard(items, limit):
         warning_path = "locked-" + path
         buttons.append(_button(title, path if ready else warning_path,
                                icon if ready else "lock-outline"))
-        back = _button("Close live view · Back to snapshots", "home", "stop-circle-outline")
+        back = _button("Close live view · Back to cameras", "home", "stop-circle-outline")
         warning = (_notice(len(members), limit) if not ready else
-                   "This group is now available. Return to Snapshots and select it to start.")
+                   "This group is now available. Return to Cameras and select it to start.")
         message = {"type": "markdown", "content": warning}
         subviews.append(_view(warning_path, title, [back, message]))
         subviews.append(_view(path, title, [back, _grid(members, live=True) if ready else message]))
@@ -91,27 +311,34 @@ def build_dashboard(items, limit):
     else:
         help_text = (
             f"**{count} camera{'s' if count != 1 else ''}** · Limit **{limit}** · "
-            "Tap a snapshot for one camera. Live views last up to 30 seconds."
+            "Tap a photo for up to 30 s of live video."
         )
         largest = max((len(group) for _, _, group in groups), default=1)
         if largest > limit:
             help_text += "\n\n" + _notice(largest, limit)
         if count > MAX_CAMERAS:
             help_text += "\n\nUse the groups above for installations with more than ten cameras."
+    if count > 1:
+        buttons.append(_refresh(items, group=True))
     if buttons:
         home.append({"type": "grid", "columns": min(len(buttons), 4),
                      "square": False, "cards": buttons})
+    if items:
+        help_text += " Photos may take 5 min to update.\n\n" + _progress(items)
     home.append({"type": "markdown", "content": help_text})
     if items:
-        home.append(_grid(items, live=False))
-    return {"title": TITLE, "views": [_view("home", "Snapshots", home), *subviews]}
+        home.extend(_snapshots(items, {e: name for _, name, e in cameras}))
+    return {"title": TITLE, "views": [
+        _view("home", "Cameras", home), _status_view(cameras),
+        _security_view(cameras, controls or {}, names or {}), *subviews,
+    ]}
 
 
-def installation_problem(hass):
+def installation_problem(hass, path=PATH):
     data = hass.data.get(LOVELACE_DATA)
     if data is None or "frontend" not in hass.config.components or hass.config.recovery_mode:
         return "dashboard_unavailable"
-    if PATH in data.dashboards or frontend.async_panel_exists(hass, PATH):
+    if path in data.dashboards or frontend.async_panel_exists(hass, path):
         return "dashboard_conflict"
     return None
 
@@ -119,9 +346,13 @@ def installation_problem(hass):
 class Multiview(LovelaceConfig):
     """Read-only native dashboard with no file, stored layout or custom JS."""
 
+    route = PATH
+    title = TITLE
+    icon = "mdi:cctv"
+
     def __init__(self, hass, context):
-        super().__init__(hass, PATH, {
-            "mode": MODE_YAML, "icon": "mdi:cctv", "title": TITLE,
+        super().__init__(hass, self.route, {
+            "mode": MODE_YAML, "icon": self.icon, "title": self.title,
             "require_admin": True, "show_in_sidebar": True,
         })
         self._context = context
@@ -138,7 +369,7 @@ class Multiview(LovelaceConfig):
         return cached_json_fragment(await self.async_load(force))
 
     async def async_load(self, force):
-        cameras = []
+        cameras, controls, names = [], {}, {}
         for camera in tuple(self._context.dashboard_cameras):
             record = camera.registry_entry
             if record is not None and (record.disabled or record.hidden):
@@ -148,25 +379,31 @@ class Multiview(LovelaceConfig):
                 continue
             state = self.hass.states.get(entity)
             label = state.name if state is not None else camera.name or entity
-            cameras.append((not camera.direct_white, label.removesuffix(" Private Live"), entity))
+            title = _name(label.removesuffix(" Private Live"), "Blink camera")
+            cameras.append((not camera.direct_white, title, entity))
+            link = controls[entity] = bindings(self.hass, camera)
+            if link.alarm and link.alarm not in names:
+                alarm = self.hass.states.get(link.alarm)
+                names[link.alarm] = _name(alarm.name if alarm else None, "Blink system")
         cameras.sort(key=lambda row: (row[0], row[1].casefold(), row[2]))
         return build_dashboard(
-            [entity for _, _, entity in cameras], self._context.session_lock.limit
+            [entity for _, _, entity in cameras], self._context.session_lock.limit,
+            cameras=cameras, controls=controls, names=names,
         )
 
     def install(self):
         """Register only on a free route. There is no yield between check and registration."""
-        if problem := installation_problem(self.hass):
+        if problem := installation_problem(self.hass, self.route):
             return problem
         panels = self.hass.data[frontend.DATA_PANELS]
         dashboards = self.hass.data[LOVELACE_DATA].dashboards
         frontend.async_register_built_in_panel(
-            self.hass, "lovelace", frontend_url_path=PATH, sidebar_title=TITLE,
-            sidebar_icon="mdi:cctv", require_admin=True, show_in_sidebar=True,
+            self.hass, "lovelace", frontend_url_path=self.route, sidebar_title=self.title,
+            sidebar_icon=self.icon, require_admin=True, show_in_sidebar=True,
             config={"mode": MODE_YAML},
         )
-        self._panel = panels[PATH]
-        dashboards[PATH] = self
+        self._panel = panels[self.route]
+        dashboards[self.route] = self
         return None
 
     def changed(self):
@@ -175,8 +412,8 @@ class Multiview(LovelaceConfig):
     def remove(self):
         """Never unregister a dashboard or a panel owned by someone else."""
         data = self.hass.data.get(LOVELACE_DATA)
-        if data is not None and data.dashboards.get(PATH) is self:
-            del data.dashboards[PATH]
-        if self._panel is not None and self.hass.data.get(frontend.DATA_PANELS, {}).get(PATH) is self._panel:
-            frontend.async_remove_panel(self.hass, PATH)
+        if data is not None and data.dashboards.get(self.route) is self:
+            del data.dashboards[self.route]
+        if self._panel is not None and self.hass.data.get(frontend.DATA_PANELS, {}).get(self.route) is self._panel:
+            frontend.async_remove_panel(self.hass, self.route)
         self._panel = None

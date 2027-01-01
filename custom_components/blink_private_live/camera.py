@@ -26,6 +26,7 @@ from .const import (
     WHITE_WEBRTC,
 )
 from .relay import LocalLiveRelay, StreamFailed
+from .snapshots import Photo, metadata
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -162,6 +163,7 @@ class PrivateLiveCamera(Camera):
             # Blink's own name for the model family (for example "catalina" or "white").
             model=(model_name(camera) if model_name is not None else None) or "Camera",
         )
+        self._photo = Photo()
         self._preload_warned = False
         # What live views of this camera have found out about Blink's video server.
         self._server_memory: dict = {}
@@ -323,6 +325,7 @@ class PrivateLiveCamera(Camera):
     @property
     def extra_state_attributes(self):
         return {
+            **metadata(self),
             "max_live_cameras": self._live_context.session_lock.limit,
             "last_live_view": self._relay.last_ended,
             "last_live_view_detail": self._relay.last_detail or _live_view_off(),
@@ -471,13 +474,14 @@ class DirectWhiteCamera(PrivateLiveCamera):
     def extra_state_attributes(self):
         if self._relay is None:
             return {
+                **metadata(self),
                 "max_live_cameras": self._live_context.session_lock.limit,
                 "last_live_view": "unavailable",
                 "last_live_view_detail": "White WebRTC needs a complete installation and strict mode",
                 "last_live_view_diagnostics": "direct WebRTC disabled",
                 "live_seconds_last_24h": 0,
             }
-        return {**self._relay.attributes(), "max_live_cameras": self._live_context.session_lock.limit}
+        return {**metadata(self), **self._relay.attributes(), "max_live_cameras": self._live_context.session_lock.limit}
 
     async def stream_source(self):
         return None
