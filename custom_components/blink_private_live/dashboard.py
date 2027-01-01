@@ -9,6 +9,7 @@ from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.helpers.json import cached_json_fragment
 
 from .const import DASHBOARD_PATH as PATH
+from .groups import resolve_groups
 from .slots import MAX_CAMERAS
 from .security import Bindings, bindings
 
@@ -35,53 +36,93 @@ def _refresh(items, *, group=False):
             "text": f"Request new photos from {count} cameras? This can wake each one. Live or offline cameras are skipped."
         }
     return {
-        "type": "button", "name": f"Refresh all {count}" if group else "Refresh photo",
+        "type": "button", "name": "Refresh all thumbnails" if group else "Refresh photo",
         "icon": "mdi:refresh", "icon_height": "30px" if group else "20px",
         "show_state": False, "tap_action": tap, "hold_action": {"action": "none"},
         "double_tap_action": {"action": "none"},
     }
 
 
-def _grid(items, *, live, labels=None, phone=False):
-    n = len(items)
-    columns = min(n, 2 if phone or n <= 4 else 3 if n <= 6 else 4)
-    cards = []
-    for entity_id in items:
-        picture = {
-            "type": "picture-entity", "entity": entity_id,
-            "camera_view": "live" if live else "auto",
-            "show_state": False, "show_name": True, "aspect_ratio": "16:9", "fit_mode": "contain",
-            "tap_action": {"action": "none" if live else "more-info"},
-            "hold_action": {"action": "none"},
+def _retry_tile(picture, name, reference):
+    """Native conditional cards detach just the failed player until an explicit retry."""
+    entity = picture["entity"]
+
+    def when(state, card):
+        return {"type": "conditional", "conditions": [
+            {"condition": "state", "entity": entity,
+             "attribute": "multiview_retry", "state": state},
+        ], "card": card}
+
+    def notice(label, icon, tap=None):
+        button = {
+            "type": "button", "name": label, "icon": "mdi:" + icon,
+            "icon_height": "26px", "show_state": False,
+            "tap_action": tap or {"action": "none"},
+            "hold_action": {"action": "none"}, "double_tap_action": {"action": "none"},
         }
-        if live:
-            cards.append(picture)
-        else:
-            # Use the same short display label as Status. Never rename the entity.
-            name = (labels or {}).get(entity_id, entity_id)
-            picture["name"] = name
-            tile = []
-            refresh = _refresh([entity_id])
-            if phone:
-                picture["show_name"] = False
-                tile.append({"type": "heading", "heading_style": "title", "heading": name})
-                refresh["show_icon"] = False
-            tile.extend([picture, refresh])
-            cards.append(_stack(*tile))
+        return _stack({"type": "heading", "heading_style": "title", "heading": name}, button)
+
+    tap = {"action": "perform-action", "perform_action": "blink_private_live.retry_live_view",
+           "data": {"camera": entity, "tile": reference}}
+    return _stack(
+        # Home Assistant remembers the transport on each picture card.
+        # Only one branch can mount. A fresh branch asks for capabilities
+        # again after an ordinary WebRTC failure and sees the HLS hint.
+        when("clear", picture),
+        when("alternate", dict(picture)),
+        when("resting", notice("Camera resting", "timer-sand")),
+        when("ready", notice("Retry live", "refresh", tap)),
+        when("unsupported", notice("Live unavailable", "video-off-outline")),
+        {"type": "conditional", "conditions": [
+            {"condition": "state", "entity": entity, "state": "unavailable"}],
+         "card": notice("Unavailable", "alert-circle-outline")},
+    )
+
+
+def _grid(cards, *, phone=False):
+    n = len(cards)
+    columns = min(n, 2 if phone or n <= 4 else 3 if n <= 6 else 4)
     return {"type": "grid", "columns": columns, "square": False, "cards": cards}
 
 
-def _snapshots(items, labels):
-    """Complementary native screen conditions also work at fractional widths.
+def _players(items, labels, tiles):
+    """Only an explicitly opened, unlocked group mounts video players."""
+    cards = []
+    for entity in items:
+        name = labels.get(entity, entity)
+        picture = {**_thumbnail(entity), "name": name, "show_name": True, "camera_view": "live"}
+        reference = (tiles or {}).get(entity)
+        cards.append(_retry_tile(picture, name, reference) if reference else picture)
+    return _grid(cards)
 
-    Only stills use this layout. The live subviews keep exactly one player
-    per camera, including while rotating the phone.
-    """
+
+def _photo_tile(entity, name, *, phone, refresh):
+    """Use inert cached photos on Snapshots. Only Live View opens a viewer."""
+    picture = {**_thumbnail(entity), "name": name, "show_name": not phone}
+    cards = []
+    if phone:
+        cards.append({"type": "heading", "heading_style": "title", "heading": name})
+    cards.append(picture)
+    if refresh:
+        button = _refresh([entity])
+        if phone:
+            button["show_icon"] = False
+        cards.append(button)
+    else:
+        picture["tap_action"] = {"action": "more-info"}
+    return _stack(*cards)
+
+
+def _photo_grids(items, labels, *, refresh):
+    """Apply complementary screen conditions only to stills, never to players."""
     wide = "(min-width: 768px)"
     return [
         {"type": "conditional",
          "conditions": [{"condition": "screen", "media_query": query}],
-         "card": _grid(items, live=False, labels=labels, phone=phone)}
+         "card": _grid([
+             _photo_tile(entity, labels.get(entity, entity), phone=phone, refresh=refresh)
+             for entity in items
+         ], phone=phone)}
         for query, phone in (("not all and " + wide, True), (wide, False))
     ]
 
@@ -256,11 +297,11 @@ def _status_view(cameras):
     return _tab("status", "Status", [_status_card(entity, name) for _, name, entity in cameras])
 
 
-def _view(path, title, cards):
+def _view(path, title, cards, *, subview=False):
     view = {"type": "panel", "title": title, "path": path,
             "cards": [{"type": "vertical-stack", "cards": cards}]}
-    if path != "home":
-        view.update(subview=True, back_path=f"/{PATH}/home")
+    if subview:
+        view.update(subview=True, back_path=f"/{PATH}/live")
     return view
 
 
@@ -269,17 +310,20 @@ def _notice(needed, limit):
         f"**Camera limit is {limit}.** This group needs {needed}. "
         "In Settings → Devices & services → Blink Private Live → Configure, "
         f"set **Maximum simultaneous cameras** to {needed} or more. "
-        "Return to Cameras and refresh the dashboard after saving."
+        "Return to Live View and refresh the dashboard after saving."
     )
 
 
-def build_dashboard(items, limit, *, cameras=None, controls=None, names=None):
-    """Render three named tabs. All live groups stay hidden subviews."""
+def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
+                    saved=(), preferred=None, tiles=None):
+    """Render four named tabs. All live groups stay hidden subviews."""
     if cameras is None:
         cameras = [(True, entity, entity) for entity in items]
     count = len(items)
+    labels = {e: name for _, name, e in cameras}
     groups = []
-    if count >= 3:
+    pair = next((row for row in saved if row[0] == preferred), None)
+    if count >= 3 and not pair:
         groups.append(("pair", "Watch two", items[:2]))
     if count > 5:
         for start in range(0, count, 5):
@@ -289,48 +333,69 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None):
     if 2 <= count <= MAX_CAMERAS:
         groups.append(("all", f"Watch all {count}", items))
 
-    buttons, subviews = [], []
-    for path, title, members in groups:
-        ready = len(members) <= limit
+    buttons, custom, subviews = [], [], []
+    def add_group(path, title, members, target):
+        ready = members is not None and len(members) <= limit
         icon = "view-grid-outline" if path == "all" else "video-outline"
-        # A refresh on a warning page must never launch a group when its
-        # limit has since changed. Keep warning URLs separate from live URLs.
         warning_path = "locked-" + path
-        buttons.append(_button(title, path if ready else warning_path,
-                               icon if ready else "lock-outline"))
-        back = _button("Close live view · Back to cameras", "home", "stop-circle-outline")
-        warning = (_notice(len(members), limit) if not ready else
-                   "This group is now available. Return to Cameras and select it to start.")
-        message = {"type": "markdown", "content": warning}
-        subviews.append(_view(warning_path, title, [back, message]))
-        subviews.append(_view(path, title, [back, _grid(members, live=True) if ready else message]))
+        target.append(_button(title, path if ready else warning_path,
+                              icon if ready else "lock-outline"))
+        back = _button("Back to Live View", "live", "stop-circle-outline" if ready else "arrow-left")
+        if members is None:
+            warning = ("**Group unavailable.** A saved camera is hidden, disabled or missing. "
+                       "In Blink Private Live → Configure → Manage camera groups, edit this group. "
+                       "No cameras were started.")
+        elif ready:
+            warning = "This group is now available. Return to Live View and select it to start."
+        else:
+            warning = _notice(len(members), limit)
+        message = _text(warning)
+        subviews.append(_view(warning_path, title, [back, message], subview=True))
+        content = _players(members, labels, tiles) if ready else message
+        subviews.append(_view(path, title, [back, content], subview=True))
 
-    home = []
-    if not items:
-        help_text = "No active Private Live entities. Check Blink, then reload Blink Private Live."
-    else:
-        help_text = (
-            f"**{count} camera{'s' if count != 1 else ''}** · Limit **{limit}** · "
-            "Tap a photo for up to 30 s of live video."
-        )
-        largest = max((len(group) for _, _, group in groups), default=1)
-        if largest > limit:
-            help_text += "\n\n" + _notice(largest, limit)
-        if count > MAX_CAMERAS:
-            help_text += "\n\nUse the groups above for installations with more than ten cameras."
+    for path, title, members in groups:
+        add_group(path, title, members, buttons)
+    for key, title, members in saved:
+        # A changed group gets a new URL. Never put a camera name in a path.
+        if (not members or not 2 <= len(members) <= MAX_CAMERAS
+                or len(set(members)) != len(members) or not set(members) <= set(items)
+                or (key == preferred and len(members) != 2)):
+            members = None
+        add_group("saved-" + key, title, members, custom)
+        if key == preferred:
+            # Refer to one subview, with exactly one player per camera.
+            buttons.insert(0, {**custom[-1], "name": "Watch two"})
+
+    photos, live = [], []
     if count > 1:
-        buttons.append(_refresh(items, group=True))
+        photos.append(_refresh(items, group=True))
     if buttons:
-        home.append({"type": "grid", "columns": min(len(buttons), 4),
+        live.append({"type": "grid", "columns": min(len(buttons), 4),
                      "square": False, "cards": buttons})
+    if custom:
+        live.append({"type": "grid", "title": "My groups · Tap to watch",
+                     "columns": min(len(custom), 2), "square": False, "cards": custom})
+
     if items:
-        help_text += " Photos may take 5 min to update.\n\n" + _progress(items)
-    home.append({"type": "markdown", "content": help_text})
-    if items:
-        home.extend(_snapshots(items, {e: name for _, name, e in cameras}))
+        total = f"**{count} camera{'s' if count != 1 else ''}**"
+        photos.append(_text(f"{total} · Photos may take 5 min to update.\n\n" + _progress(items)))
+        photos.extend(_photo_grids(items, labels, refresh=True))
+
+        target = "a photo or group" if count > 1 else "a photo"
+        hint = f"{total} · Limit **{limit}** · Tap {target} for up to 30 s of live video."
+        if any(b["icon"] == "mdi:lock-outline" for b in buttons + custom):
+            hint += " Tap a lock for details."
+        live.append(_text(hint))
+        live.extend(_photo_grids(items, labels, refresh=False))
+    else:
+        empty = "No active Private Live entities. Check Blink, then reload Blink Private Live."
+        photos.append(_text(empty))
+        live.append(_text(empty))
+
     return {"title": TITLE, "views": [
-        _view("home", "Cameras", home), _status_view(cameras),
-        _security_view(cameras, controls or {}, names or {}), *subviews,
+        _view("home", "Snapshots", photos), _view("live", "Live View", live),
+        _status_view(cameras), _security_view(cameras, controls or {}, names or {}), *subviews,
     ]}
 
 
@@ -369,7 +434,7 @@ class Multiview(LovelaceConfig):
         return cached_json_fragment(await self.async_load(force))
 
     async def async_load(self, force):
-        cameras, controls, names = [], {}, {}
+        cameras, controls, names, tiles = [], {}, {}, {}
         for camera in tuple(self._context.dashboard_cameras):
             record = camera.registry_entry
             if record is not None and (record.disabled or record.hidden):
@@ -377,6 +442,8 @@ class Multiview(LovelaceConfig):
             entity = camera.entity_id
             if not entity or not entity.startswith("camera."):
                 continue
+            if gate := getattr(camera, "retry_gate", None):
+                tiles[entity] = gate.reference
             state = self.hass.states.get(entity)
             label = state.name if state is not None else camera.name or entity
             title = _name(label.removesuffix(" Private Live"), "Blink camera")
@@ -386,9 +453,12 @@ class Multiview(LovelaceConfig):
                 alarm = self.hass.states.get(link.alarm)
                 names[link.alarm] = _name(alarm.name if alarm else None, "Blink system")
         cameras.sort(key=lambda row: (row[0], row[1].casefold(), row[2]))
+        saved, preferred = resolve_groups(getattr(self._context, "options", {}),
+                                          self._context.dashboard_cameras)
         return build_dashboard(
             [entity for _, _, entity in cameras], self._context.session_lock.limit,
             cameras=cameras, controls=controls, names=names,
+            saved=saved, preferred=preferred, tiles=tiles,
         )
 
     def install(self):

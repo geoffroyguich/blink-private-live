@@ -25,7 +25,8 @@ from .const import (
     VIEW_SECONDS,
     WHITE_WEBRTC,
 )
-from .relay import LocalLiveRelay, StreamFailed
+from .relay import ENDED_FAILED, ENDED_UPSTREAM, LocalLiveRelay, StreamFailed
+from .retry import RetryGate
 from .snapshots import Photo, metadata
 
 _LOGGER = logging.getLogger(__name__)
@@ -164,6 +165,8 @@ class PrivateLiveCamera(Camera):
             model=(model_name(camera) if model_name is not None else None) or "Camera",
         )
         self._photo = Photo()
+        self.retry_gate = RetryGate(self.async_write_ha_state)
+        self._observed_live = False
         self._preload_warned = False
         # What live views of this camera have found out about Blink's video server.
         self._server_memory: dict = {}
@@ -184,6 +187,7 @@ class PrivateLiveCamera(Camera):
         cameras = self._live_context.dashboard_cameras
         cameras.add(self)
         self.async_on_remove(lambda: cameras.discard(self))
+        self.async_on_remove(self.retry_gate.close)
         listeners.add(refresh)
         self.async_on_remove(lambda: listeners.discard(refresh))
 
@@ -263,6 +267,16 @@ class PrivateLiveCamera(Camera):
             return
         if self.stream is not None and self._stream_serial is None and self._relay.active:
             self._stream_serial = self._relay.session_serial  # this live view runs through it
+        if self._relay.live:
+            if not self._observed_live:
+                self.retry_gate.started()
+            self._observed_live = True
+        elif self._observed_live:
+            self._observed_live = False
+            if self._relay.last_ended in (ENDED_FAILED, ENDED_UPSTREAM):
+                self.retry_gate.failed()
+            else:
+                self.retry_gate.ended()
         if self._relay.take_failed_start() and self.stream is not None:
             # Home Assistant's own stream worker (HLS) would go on retrying a stream
             # that never started for as long as it exists, and wake the camera much
@@ -326,6 +340,7 @@ class PrivateLiveCamera(Camera):
     def extra_state_attributes(self):
         return {
             **metadata(self),
+            "multiview_retry": self.retry_gate.state if self._attr_supported_features else "unsupported",
             "max_live_cameras": self._live_context.session_lock.limit,
             "last_live_view": self._relay.last_ended,
             "last_live_view_detail": self._relay.last_detail or _live_view_off(),
@@ -346,10 +361,14 @@ class PrivateLiveCamera(Camera):
         works, this falls back to the stock behaviour.
         """
         capabilities = super().camera_capabilities
-        if HLS_ALONGSIDE_WEBRTC:
-            return capabilities
         try:
             kinds = capabilities.frontend_stream_types
+            if not self.direct_white and self.retry_gate.prefer_hls:
+                hls = {kind for kind in kinds if getattr(kind, "value", kind) == "hls"}
+                if hls:
+                    return replace(capabilities, frontend_stream_types=hls)
+            if HLS_ALONGSIDE_WEBRTC:
+                return capabilities
             without_hls = {kind for kind in kinds if getattr(kind, "value", kind) != "hls"}
             if without_hls and without_hls != kinds:
                 return replace(capabilities, frontend_stream_types=without_hls)
@@ -468,6 +487,8 @@ class DirectWhiteCamera(PrivateLiveCamera):
 
     def _write_direct(self):
         if self.hass is not None and self.entity_id is not None:
+            if self._relay.call is None and self._relay.result in (ENDED_FAILED, ENDED_UPSTREAM):
+                self.retry_gate.failed(self._relay.until)
             self.async_write_ha_state()
 
     @property
@@ -476,12 +497,15 @@ class DirectWhiteCamera(PrivateLiveCamera):
             return {
                 **metadata(self),
                 "max_live_cameras": self._live_context.session_lock.limit,
+                "multiview_retry": "unsupported",
                 "last_live_view": "unavailable",
                 "last_live_view_detail": "White WebRTC needs a complete installation and strict mode",
                 "last_live_view_diagnostics": "direct WebRTC disabled",
                 "live_seconds_last_24h": 0,
             }
-        return {**metadata(self), **self._relay.attributes(), "max_live_cameras": self._live_context.session_lock.limit}
+        return {**metadata(self), **self._relay.attributes(),
+                "multiview_retry": self.retry_gate.state,
+                "max_live_cameras": self._live_context.session_lock.limit}
 
     async def stream_source(self):
         return None

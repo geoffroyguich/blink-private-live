@@ -1,4 +1,7 @@
-"""Credential-free setup and optional White relay approval."""
+"""Credential-free setup, camera groups and optional White relay approval."""
+
+from collections import Counter
+from uuid import uuid4
 
 import voluptuous as vol
 
@@ -7,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import DOMAIN, SHOW_DASHBOARD, WHITE_WEBRTC
+from .groups import GROUPS, PREFERRED, group_name, inventory, member_ids, saved_groups, valid_members
 from .slots import MAX_CAMERAS, OPTION, configured_limit, valid_limit
 from .white_relay import host_digest, normalize_host
 
@@ -109,6 +113,11 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
                     options[WHITE_WEBRTC] = True
                 else:
                     options.pop(WHITE_WEBRTC, None)
+                if user_input.get("manage_groups") is True:
+                    # Save options and the group change together, only at the last step.
+                    self._original = dict(entry.options)
+                    self._pending = options
+                    return await self.async_step_groups()
                 return self.async_create_entry(title="", data=options)
 
         # These untrusted names are displayed only in HA's restricted options
@@ -122,6 +131,7 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema({
                 vol.Optional(SHOW_DASHBOARD, default=show): bool,
                 vol.Optional(OPTION, default=limit): _number(),
+                vol.Optional("manage_groups", default=False): bool,
                 vol.Optional(WHITE_WEBRTC, default=options.get(WHITE_WEBRTC) is True): bool,
                 vol.Optional("white_host"): str,
                 vol.Optional("verified", default=False): bool,
@@ -133,3 +143,128 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
             },
             errors=errors,
         )
+
+    def _available(self):
+        context = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        return inventory(getattr(context, "dashboard_cameras", ()))
+
+    def _save_group(self, replacement=None, preferred=False):
+        if self.config_entry.options != self._original:
+            return self.async_abort(reason="options_changed")
+        options = self._pending.copy()
+        rows = saved_groups(options)
+        if self._selected == "new":
+            rows["new"] = replacement
+        elif replacement is None:
+            del rows[self._selected]
+        else:
+            rows[self._selected] = replacement
+        if rows:
+            options[GROUPS] = list(rows.values())
+        else:
+            options.pop(GROUPS, None)
+        if preferred:
+            options[PREFERRED] = replacement["id"]
+        elif options.get(PREFERRED) == self._selected:
+            options.pop(PREFERRED)
+        return self.async_create_entry(title="", data=options)
+
+    async def async_step_groups(self, user_input=None):
+        """Select a saved group or explicitly choose to remove it."""
+        options = self._pending
+        rows = saved_groups(options)
+        raw = options.get(GROUPS, ())
+        if not isinstance(raw, (list, tuple)) or len(rows) != len(raw):
+            return self.async_abort(reason="invalid_groups")
+        errors = {}
+        if user_input is not None:
+            key = user_input.get("group")
+            delete = user_input.get("delete_group") is True
+            if not isinstance(key, str) or (key not in rows and (key != "new" or delete)):
+                errors["group"] = "select_group"
+            else:
+                self._selected = key
+                if delete:
+                    return self._save_group()
+                return await self.async_step_group()
+        choices = [{"value": "new", "label": "Create a group"}]
+        for key, row in rows.items():
+            suffix = " · Watch two" if options.get(PREFERRED) == key else ""
+            choices.append({"value": key, "label": f'Edit {row["name"]}{suffix}'})
+        fields = {vol.Required("group", default="new"): _picker(choices)}
+        if rows:
+            fields[vol.Optional("delete_group", default=False)] = bool
+        return self.async_show_form(step_id="groups", errors=errors,
+                                    data_schema=vol.Schema(fields), last_step=False)
+
+    async def async_step_group(self, user_input=None):
+        """Recheck every registry ID on submit and never save a partial group."""
+        available = self._available()
+        if len(available) < 2:
+            return self.async_abort(reason="too_few_cameras")
+        rows = saved_groups(self._pending)
+        current = rows.get(self._selected, {})
+        if current and not member_ids(current.get("members")):
+            return self.async_abort(reason="invalid_groups")
+        errors = {}
+        defaults = {"name": current.get("name", ""), "members": current.get("members", []),
+                    "preferred": self._selected == self._pending.get(PREFERRED)}
+        if user_input is not None:
+            name = group_name(user_input.get("name"))
+            members = user_input.get("members", [])
+            preferred = user_input.get("preferred", defaults["preferred"]) is True
+            if not name:
+                errors["name"] = "invalid_group_name"
+            elif any(key != self._selected and group_name(row["name"]).casefold() == name.casefold()
+                     for key, row in rows.items()):
+                errors["name"] = "duplicate_group"
+            if not valid_members(members, available):
+                errors["members"] = "invalid_members"
+            elif preferred and len(members) != 2:
+                errors["preferred"] = "invalid_pair"
+            if not errors:
+                # Edits invalidate old dashboard links instead of retargeting them.
+                same = current.get("name") == name and current.get("members") == members
+                key = self._selected if same else uuid4().hex
+                return self._save_group(
+                    {"id": key, "name": name, "members": list(members)}, preferred)
+            defaults.update(user_input)
+            if not member_ids(members):
+                defaults["members"] = []
+
+        choices = _camera_choices(available)
+        # Do not quietly drop a hidden or missing member when editing the name.
+        for index, member in enumerate(defaults["members"], 1):
+            if member not in available:
+                choices.append({"value": member, "label": f"Unavailable camera {index} · remove"})
+        schema = vol.Schema({
+            vol.Required("name"): str,
+            vol.Required("members"): _picker(choices, multiple=True),
+            vol.Optional("preferred", default=defaults["preferred"]): bool,
+        })
+        return self.async_show_form(
+            step_id="group", errors=errors, last_step=True,
+            data_schema=self.add_suggested_values_to_schema(schema, defaults),
+        )
+
+
+def _picker(choices, multiple=False):
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=choices, multiple=multiple, mode=selector.SelectSelectorMode.DROPDOWN,
+    ))
+
+
+def _camera_choices(available):
+    labels = {}
+    for key, camera in available.items():
+        record = camera.registry_entry
+        label = (getattr(record, "name", None) or getattr(camera, "name", None)
+                 or camera.entity_id)
+        labels[key] = label.removesuffix(" Private Live") or camera.entity_id
+    counts = Counter(label.casefold() for label in labels.values())
+    choices = []
+    for key, label in labels.items():
+        if counts[label.casefold()] > 1:
+            label += f" · {available[key].entity_id}"
+        choices.append({"value": key, "label": label})
+    return sorted(choices, key=lambda item: item["label"].casefold())

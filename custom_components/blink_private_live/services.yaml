@@ -58,3 +58,22 @@ set_camera_motion:
       required: true
       selector:
         boolean:
+
+retry_live_view:
+  name: Retry one live tile
+  description: Re-enable a failed camera from its Multiview button after it rests. Requires a signed-in administrator.
+  fields:
+    camera:
+      name: Private Live camera
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: blink_private_live
+              domain: camera
+    tile:
+      name: Tile reference
+      description: Provided by the Retry live button.
+      required: true
+      selector:
+        text:
