@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 
 from .const import DOMAIN, SHOW_DASHBOARD, WHITE_WEBRTC
+from .retry import register_retry
 from .slots import SessionSlots, configured_limit
 from .snapshots import PhotoQueue, register
 from .security import register_security
@@ -27,6 +28,7 @@ class LiveContext:
     relays: list = field(default_factory=list)
     limit_listeners: set = field(default_factory=set, repr=False)
     dashboard_cameras: set = field(default_factory=set, repr=False)
+    options: dict = field(default_factory=dict, repr=False)
     dashboard: object | None = field(default=None, repr=False)
     photos: PhotoQueue | None = field(default=None, repr=False)
     server_memories: list[dict] = field(default_factory=list, repr=False)
@@ -35,6 +37,7 @@ class LiveContext:
 async def async_setup(hass, config):
     register(hass)
     register_security(hass)
+    register_retry(hass)
     return True
 
 
@@ -70,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryNotReady("No loaded official Blink cameras found")
     context = LiveContext(source_ids, SessionSlots(configured_limit(entry.options)))
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = context
+    context.options = dict(entry.options)
     context.photos = PhotoQueue(hass, entry, context)
 
     async def _stop_live_views(_event) -> None:
@@ -106,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 context.session_lock.resize(limit)
                 for notify in tuple(context.limit_listeners):
                     notify()
+            context.options = dict(updated.options)
             _sync_dashboard(hass, context, updated.options.get(SHOW_DASHBOARD) is True)
 
     entry.async_on_unload(entry.add_update_listener(_options_changed))

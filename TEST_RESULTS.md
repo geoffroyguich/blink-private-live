@@ -1,27 +1,29 @@
-# Blink Private Live 0.1.14 · Lab verification
+# Blink Private Live 0.1.17 · Test report
 
-Tested with Home Assistant Core 2026.12.4, BlinkPy 0.25.9 and Chromium on 1 January 2027. All camera images were test patterns served by simulated Blink endpoints. The lab used no real user data or Blink hardware.
+Tests ran on 1 January 2027 in an isolated Home Assistant Core 2026.12.4 environment with Chromium, simulated Blink services and generated camera feeds. No personal Home Assistant installation, Blink account or real camera was used.
 
-## Phone and desktop
+## What changed
 
-The same five camera cards were measured before and after the update. Sizes below are rendered card boxes, rounded to the nearest CSS pixel.
+The dashboard generator now separates Snapshots and Live View. The manifest version and initial English setup description were updated. The other 21 integration files match 0.1.16 byte for byte. The settings form, group storage and streaming code are unchanged.
 
-| Browser width | 0.1.13 | 0.1.14 | New layout |
-| --- | --- | --- | --- |
-| 393 px | 126 × 75 | 193 × 109 | Two columns |
-| 402 px | 129 × 75 | 197 × 112 | Two columns |
-| 1440 px | 389 × 219 | 389 × 220 | Three columns |
+## Browser checks
 
-The new Cameras tab was also checked at 320, 375, 430, 767, 768 and 900 pixels wide. Each run displayed five pictures, five individual refresh buttons and the three group controls. The narrow view displayed one short heading above each picture. At 768 pixels the layout returned to three columns. Returning to desktop width produced the original desktop geometry. Resizing and switching tabs sent no live or snapshot command.
+| Scenario | Result | Observed behavior |
+| --- | --- | --- |
+| Upgrade and layout | 13/13 | The five entities and two test groups survived the upgrade. The new tabs showed five cached pictures each at 320, 393, 767, 768 and 1440 CSS pixels. The grid changed from two columns to three at 768 pixels. |
+| Tab navigation | 11/11 | All four tabs could be reached at 320 pixels. Tapping a photo on Snapshots left the viewer closed. Visiting tabs sent no live, photo or security commands. |
+| Locked groups | 11/11 | Both an automatic group and a saved group above the limit opened explanations with no players. Back to Live View returned to the group list. |
+| Photos | 21/21 | Refresh photo targeted one camera. Cancelling the batch sent no request. Confirming a batch sent one new request per camera. Five mock timestamps advanced and the recent count showed five changed. |
+| Individual video | 10/10 | Tapping the White photo in Live View opened one direct WebRTC viewer. Its decoded frame count increased. Closing it left no player and caused no extra wake. |
+| Five live feeds | 10/10 | Watch all 5 played four HLS streams and one direct White WebRTC stream. Each decoded frame count advanced over the same 2.2 seconds. Back to Live View removed the players. Each camera had one start and one stop. |
 
-In the 393 × 852 touch test the bottom of the fifth refresh button was about 798 pixels from the top with the dashboard at rest. The iOS app, Safari, text zoom, safe areas, long names, progress feedback and camera-limit notices can change the available space and require scrolling.
+Home Assistant scrolls the tab bar on narrow phones. Swipe left along the tabs if Security is partly hidden. Physical phones and the companion app were outside the lab test.
 
-## Checks
+This environment blocked network interface discovery for go2rtc. The regular cameras used Home Assistant's HLS path for playback checks. Regular-camera playback with go2rtc remains unverified in this build. HLS cleanup continued for about 15 seconds after returning from the group in the lab. Live playback on a particular installation still depends on its cameras, network and account.
 
-- 352 unit tests passed, including explicit checks of both screen layouts, individual refresh targets, display names and single-player behavior in live groups.
-- Upgrading the lab from 0.1.13 kept the same five camera IDs, limit of five and direct White option.
-- The component diff is limited to dashboard.py and the manifest version. The other 21 component files match 0.1.13. The Status and Security previews are retained from that version.
-- The touch-enabled mobile run tested two quick taps on one photo refresh button, cancellation of a group request and a confirmed request for five cameras. The six total official Blink actions reached the expected simulated endpoints. No manual refresh was issued while resizing.
-- The five- and ten-camera live playback scenarios each passed 9 checks, including overlapping playback, return navigation and one start and stop per requested camera. These runs used a desktop browser with simulated cameras. The live group grid itself is unchanged.
+## Automated checks
 
-This lab run used simulated cameras. It did not test the Blink cloud, physical cameras, the iOS Companion app, Safari or an installation through Marketplace or HACS.
+- Compared 420 dashboard configurations with 0.1.16, covering 0–13 cameras, limits 1–10 and automatic, saved and preferred groups. Photo targets, group destinations, camera ordering, single-camera choices, retry actions, Status and Security matched the previous build.
+- All 393 tests passed on final runs with each of BlinkPy 0.25.9, 0.26.0 and 0.27.0.
+- During two initial runs in parallel with browser tests, the existing 0.3-second daily allowance test missed its timing window. The unchanged test passed ten consecutive standalone runs. No timing thresholds were changed.
+- The ZIP includes 69 tests covering dashboard generation, groups, snapshots and retry behavior. The full internal suite additionally covers the streaming and integration code.
