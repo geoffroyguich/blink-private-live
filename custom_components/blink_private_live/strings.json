@@ -23,11 +23,12 @@
     "step": {
       "init": {
         "title": "Live view settings",
-        "description": "To create or edit a group, check **Manage camera groups** and select **Submit**.",
+        "description": "To change the dashboard, choose **Manage camera groups** or **Camera order and favourites** and select **Submit**.",
         "data": {
           "show_dashboard": "Show Blink Multiview in the admin sidebar",
           "max_live_cameras": "Maximum simultaneous cameras (1–10)",
           "manage_groups": "Manage camera groups",
+          "manage_layout": "Camera order and favourites",
           "white_webrtc": "Use direct Blink WebRTC for White cameras (experimental)",
           "white_host": "Older relay hostname (optional)",
           "verified": "I independently verified that this exact hostname belongs to Blink",
@@ -56,6 +57,18 @@
           "members": "Cameras in viewing order",
           "preferred": "Use this pair for Watch two"
         }
+      },
+      "layout": {
+        "title": "Camera order and favourites",
+        "description": "Drag the handles to set the order across all four tabs. Cameras left out of the list still appear after the ones you arrange.\n\nFavourites appear first with a ★, in the order above. Saved groups and system controls keep their own order. Close live viewers before saving, then reload Blink Multiview.",
+        "data": {
+          "camera_order": "Camera order",
+          "favourites": "Favourites",
+          "reset_layout": "Reset order and clear favourites"
+        },
+        "data_description": {
+          "reset_layout": "Overrides the selections above and restores the default order for everyone."
+        }
       }
     },
     "error": {
@@ -70,12 +83,16 @@
       "invalid_group_name": "Enter a name of 1 to 32 characters without braces or angle brackets.",
       "duplicate_group": "A group already has that name. Choose a different name.",
       "invalid_members": "Choose 2 to 10 different visible cameras. Remove any unavailable choices.",
-      "invalid_pair": "Watch two needs exactly two cameras. Choose two or clear the checkbox."
+      "invalid_pair": "Watch two needs exactly two cameras. Choose two or clear the checkbox.",
+      "choose_editor": "Choose one editor at a time. Clear either camera groups or camera order.",
+      "invalid_layout": "Choose each visible Private Live camera only once per list."
     },
     "abort": {
       "options_changed": "Settings changed in another window. Reopen Configure to use the current values.",
       "too_few_cameras": "At least two visible Private Live cameras are needed to save a group.",
-      "invalid_groups": "Saved group data is invalid. No changes were saved."
+      "invalid_groups": "Saved group data is invalid. No changes were saved.",
+      "no_layout_cameras": "No visible Blink Private Live cameras are available. Check your cameras and reopen Configure.",
+      "cameras_changed": "The camera list changed. Reopen Configure to use the latest list. No changes were saved."
     }
   }
 }

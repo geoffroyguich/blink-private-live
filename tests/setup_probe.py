@@ -169,6 +169,17 @@ def check(value, message):
     print("PASS", message, flush=True)
 
 
+def camera_labels(dashboard):
+    """Read the visible labels from both photo layouts and the two sections tabs."""
+    views = {v["path"]: v for v in dashboard["views"]}
+    for path in ("home", "live"):
+        phone, desktop = views[path]["cards"][0]["cards"][-2:]
+        yield [tile["cards"][0]["heading"] for tile in phone["card"]["cards"]]
+        yield [tile["cards"][0]["name"] for tile in desktop["card"]["cards"]]
+    yield [card["title"] for card in views["status"]["sections"][0]["cards"][1:]]
+    yield [card["cards"][0]["heading"] for card in views["security"]["sections"][1]["cards"][1:]]
+
+
 async def exercise(hass):
     manager = hass.config_entries
     dashboards = hass.data[LOVELACE_DATA].dashboards
@@ -267,6 +278,63 @@ async def exercise(hass):
     data = await dashboards[PANEL].async_load(False)
     live = next(v for v in data["views"] if v["path"] == "live")
     check("Fixture pair" in json.dumps(live), "pair in regenerated Live View tab")
+
+    async def set_layout(order, favourites):
+        flow = await manager.options.async_init(entry.entry_id)
+        fid = flow["flow_id"]
+        form = await manager.options.async_configure(fid, {**OPTIONS, "manage_layout": True})
+        if form.get("step_id") != "layout":
+            raise AssertionError("Camera layout form unavailable")
+        result = await manager.options.async_configure(
+            fid, {"camera_order": order, "favourites": favourites}
+        )
+        await hass.async_block_till_done()
+        return result["type"].value == "create_entry"
+
+    original_options = dict(entry.options)
+    original_labels = list(camera_labels(data))
+    panel = dashboards[PANEL]
+    keys = [registry.async_get(e).id for e in ids]
+    # Rank only three cameras. Select the favourites in the opposite order.
+    order = [ids[0], ids[4], ids[2]]
+    favourites = [keys[2], keys[4]]
+    expected = ["★ Fixture 5", "★ Fixture 3", "Fixture 1", "Fixture 4", "Fixture 2"]
+    check(
+        await set_layout(order, favourites)
+        and list(entry.options["camera_order"]) == [registry.async_get(e).id for e in order]
+        and set(entry.options["favourites"]) == set(favourites),
+        "custom order and favourites saved by registry ID through the options flow",
+    )
+    check(
+        dashboards[PANEL] is panel and all(hass.states.get(e).state == "idle" for e in ids),
+        "layout applied without reloading the panel or starting a camera",
+    )
+    data = await panel.async_load(False)
+    check(
+        all(labels == expected for labels in camera_labels(data)),
+        "starred cameras first in custom order on all four tabs, phone and desktop",
+    )
+    await manager.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    data = await dashboards[PANEL].async_load(False)
+    check(
+        all(labels == expected for labels in camera_labels(data)) and entities() == ids,
+        "camera order, favourites and entity IDs survive integration reload",
+    )
+    check(
+        all(entry.options[k] == value for k, value in original_options.items())
+        and list(entry.options["camera_groups"][0]["members"]) == pair and native_count() == 1,
+        "preferred pair order and existing integration settings preserved",
+    )
+    check(
+        await set_layout([], []) and dict(entry.options) == original_options,
+        "clearing order and favourites removes only the layout preferences",
+    )
+    data = await dashboards[PANEL].async_load(False)
+    check(
+        list(camera_labels(data)) == original_labels,
+        "clearing preferences restores the original labels and order on all four tabs",
+    )
     check(
         "existing-fixture" in original
         and all(dashboards.get(k) is value for k, value in original.items()),

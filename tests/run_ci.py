@@ -13,7 +13,7 @@ def main():
         raise SystemExit("Unexpected test dependency version")
     suite = unittest.defaultTestLoader.discover("tests")
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.wasSuccessful() or result.skipped or result.testsRun < 437:
+    if not result.wasSuccessful() or result.skipped or result.testsRun < 454:
         raise SystemExit("Failing, skipped or missing regression tests")
 
 

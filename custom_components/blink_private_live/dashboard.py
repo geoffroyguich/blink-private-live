@@ -10,7 +10,8 @@ from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.helpers.json import cached_json_fragment
 
 from .const import DASHBOARD_PATH as PATH
-from .groups import resolve_groups
+from .groups import inventory, resolve_groups
+from .layout import arrange, camera_row, default_rank, display_name
 from .slots import MAX_CAMERAS
 from .security import Bindings, bindings
 
@@ -250,13 +251,6 @@ def _text(content, title=None):
     return card
 
 
-def _name(value, fallback):
-    """Keep display names out of executable expressions and template content."""
-    if not isinstance(value, str) or any(char in value for char in "{}"):
-        return fallback
-    return " ".join(value.split())[:96] or fallback
-
-
 # Only HA entity IDs enter these templates. Never infer connectivity from idle,
 # or use a cached Online attribute when the source entity is unavailable.
 _REPORT = """{% set e = ENTITY -%}
@@ -424,8 +418,9 @@ def _monitoring_card(entity, binding):
     return {**_text(content), "text_only": True}
 
 
-def _security_camera(entity, name, binding, label):
-    title = {"type": "heading", "heading": name, "heading_style": "title", **_inert()}
+def _security_camera(entity, name, binding, label, *, starred=False):
+    heading = "★ " + name if starred else name
+    title = {"type": "heading", "heading": heading, "heading_style": "title", **_inert()}
     if binding.alarm:
         title["badges"] = [{
             "type": "entity", "entity": binding.alarm, "name": label,
@@ -433,7 +428,7 @@ def _security_camera(entity, name, binding, label):
             "color": "green", **_inert(),
         }]
     else:
-        title["heading"] = f"{name} · System unavailable"
+        title["heading"] = f"{heading} · System unavailable"
     motion = ({"type": "tile", "name": "Motion", "entity": binding.motion,
                "color": "amber", **_inert(tile=True)}
               if binding.motion else _text("Motion unavailable"))
@@ -442,17 +437,17 @@ def _security_camera(entity, name, binding, label):
     return _stack(title, _stack(preview, controls, row=True))
 
 
-def _security_view(cameras, controls, names):
-    """Sections wrap natively. Keep exactly one cached thumbnail per camera."""
-    systems, rows, labels = {}, [], {}
-    for _, name, entity in cameras:
+def _security_view(cameras, controls, names, *, favourites=(), system_order=None):
+    """Display preferences never rearrange or re-target the system controls."""
+    systems, labels = {}, {}
+    system_rows = cameras if system_order is None else system_order
+    for _, name, entity in system_rows:
         binding = controls.get(entity, Bindings())
         alarm = binding.alarm
         if alarm:
             label = names.get(alarm, "Blink system")
             labels[alarm] = "Blink " + label[6:] if label.startswith("blink ") else label
             systems.setdefault(alarm, []).append((entity, name))
-        rows.append((entity, name, binding))
 
     def section(title, cards, columns):
         return {"type": "grid", "column_span": 2, "cards": [
@@ -461,13 +456,16 @@ def _security_view(cameras, controls, names):
             *({**card, "grid_options": {"columns": columns, "rows": "auto"}} for card in cards),
         ]}
 
-    if not rows:
+    if not cameras:
         return _tab("security", "Security", [])
     alarms = [_system_card(key, labels[key], members) for key, members in systems.items()]
     if not alarms:
         alarms.append(_text("System controls unavailable. Reload when Blink is available."))
-    tiles = [_security_camera(entity, name, binding, labels.get(binding.alarm))
-             for entity, name, binding in rows]
+    tiles = []
+    for _, name, entity in cameras:
+        binding = controls.get(entity, Bindings())
+        tiles.append(_security_camera(entity, name, binding, labels.get(binding.alarm),
+                                      starred=entity in favourites))
     return {"title": "Security", "path": "security", "type": "sections", "max_columns": 2,
             "sections": [section("Blink systems", alarms, 6 if len(alarms) > 1 else 12),
                          section("Cameras", tiles, 12)]}
@@ -540,12 +538,13 @@ def _notice(needed, limit):
 
 
 def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
-                    saved=(), preferred=None, tiles=None):
+                    saved=(), preferred=None, tiles=None, favourites=(), system_order=None):
     """Render four named tabs. All live groups stay hidden subviews."""
     if cameras is None:
         cameras = [(True, entity, entity) for entity in items]
     count = len(items)
-    labels = {e: name for _, name, e in cameras}
+    labels = {e: ("★ " + name if e in favourites else name) for _, name, e in cameras}
+    display = [(regular, labels[e], e) for regular, _, e in cameras]
     groups = []
     pair = next((row for row in saved if row[0] == preferred), None)
     if count >= 3 and not pair:
@@ -580,6 +579,10 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
         subviews.append(_view(path, title, [back, content], subview=True))
 
     for path, title, members in groups:
+        if path != "all" and system_order is not None and system_order != cameras:
+            # An old automatic pair or numbered link must not open a different
+            # set of cameras after a layout edit. Saved groups have their own IDs.
+            path += "-" + blake2s(json.dumps(members).encode(), digest_size=12).hexdigest()
         add_group(path, title, members, buttons)
     for key, title, members in saved:
         # A changed group gets a new URL. Never put a camera name in a path.
@@ -621,7 +624,9 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
 
     return {"title": TITLE, "views": [
         _view("home", "Snapshots", photos), _view("live", "Live View", live),
-        _status_view(cameras, controls or {}), _security_view(cameras, controls or {}, names or {}), *subviews,
+        _status_view(display, controls or {}),
+        _security_view(cameras, controls or {}, names or {},
+                       favourites=favourites, system_order=system_order), *subviews,
     ]}
 
 
@@ -635,7 +640,7 @@ def installation_problem(hass, path=PATH):
 
 
 class Multiview(LovelaceConfig):
-    """Read-only native dashboard with no file, stored layout or custom JS."""
+    """Native dashboard built from current entities and integration options."""
 
     route = PATH
     title = TITLE
@@ -661,7 +666,8 @@ class Multiview(LovelaceConfig):
 
     async def async_load(self, force):
         cameras, controls, names, tiles = [], {}, {}, {}
-        for camera in tuple(self._context.dashboard_cameras):
+        sources = tuple(self._context.dashboard_cameras)
+        for camera in sources:
             record = camera.registry_entry
             if record is not None and (record.disabled or record.hidden):
                 continue
@@ -670,20 +676,19 @@ class Multiview(LovelaceConfig):
                 continue
             if gate := getattr(camera, "retry_gate", None):
                 tiles[entity] = gate.reference
-            state = self.hass.states.get(entity)
-            label = state.name if state is not None else camera.name or entity
-            title = _name(label.removesuffix(" Private Live"), "Blink camera")
-            cameras.append((not camera.direct_white, title, entity))
+            cameras.append(camera_row(self.hass, camera))
             link = controls[entity] = bindings(self.hass, camera)
             if link.alarm and link.alarm not in names:
                 alarm = self.hass.states.get(link.alarm)
-                names[link.alarm] = _name(alarm.name if alarm else None, "Blink system")
-        cameras.sort(key=lambda row: (row[0], row[1].casefold(), row[2]))
-        saved, preferred = resolve_groups(getattr(self._context, "options", {}),
-                                          self._context.dashboard_cameras)
+                names[link.alarm] = display_name(alarm.name if alarm else None, "Blink system")
+        options = getattr(self._context, "options", {})
+        system_order = sorted(cameras, key=default_rank)
+        cameras, favourites = arrange(cameras, inventory(sources), options)
+        saved, preferred = resolve_groups(options, sources)
         return build_dashboard(
             [entity for _, _, entity in cameras], self._context.session_lock.limit,
             cameras=cameras, controls=controls, names=names,
+            favourites=favourites, system_order=system_order,
             saved=saved, preferred=preferred, tiles=tiles,
         )
 

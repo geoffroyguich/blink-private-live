@@ -2,19 +2,20 @@
 
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.23**
+**Home Assistant custom integration · v0.1.24 test build**
 
 Watch a Blink camera with **[one-way audio](#one-way-audio)** in Home Assistant, or view up to 10 cameras together in a muted grid. Browse saved photos and request fresh thumbnails on demand. Blink Multiview uses your existing official Blink integration and Home Assistant's built-in cards.
 
-[Install from the repository](#install) · [Previews](#dashboard-previews) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
+[Install from the repository](#install) · [Previews](#dashboard-previews) · [Update](#update) · [Camera order and favourites](#camera-order-and-favourites) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
 **[Guide en français (v0.1.23, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, écoute en direct, création de groupes et visite illustrée des quatre onglets.
 
-## What's new in v0.1.23
+## What's new in v0.1.24
 
-- **Enlarge a saved photo.** Tap any thumbnail on **Snapshots** to fill the dashboard width. The image comes from the cache. Opening it sends no camera command.
-- **Spot an offline camera.** A red **Offline** label appears below the photo on **Snapshots** and **Live View** when Blink last reported the camera offline. It also appears below the enlarged photo.
-- **See all cameras at a glance.** The [System overview](#reading-status) at the top of **Status** counts visible cameras by connectivity, monitoring and battery warnings.
+- **Custom camera order.** Drag cameras into the order you want. Snapshots, Live View, Status and Security use the same list.
+- **Favourites.** Pin frequently used cameras at the top with a ★. Each camera appears once. Removing a star puts that camera back in its original position in your list.
+
+This private build is for local testing. The installation links, preview images and French guide cover the public release. See [Camera order and favourites](#camera-order-and-favourites) below for this build's new settings.
 
 ### Snapshot ages and refresh results
 
@@ -177,6 +178,21 @@ After updating, fully restart Home Assistant Core.
 
 Keep your existing integration entry, groups, camera settings and scripts. Your former Cameras bookmark now opens Snapshots. To watch a camera, select **Live View**. Reload the dashboard or reopen the Companion app. The sidebar option controls all four tabs. If you used the temporary separate Status panel in v0.1.12, open **Blink Multiview → Status** instead. User-created dashboards are left in place.
 
+## Camera order and favourites
+
+1. Close live viewers. Open **Settings → Devices & services → Blink Private Live → Configure** as an administrator.
+2. Tick **Camera order and favourites** and select **Submit**. Leave **Manage camera groups** unticked.
+3. Drag the handles under **Camera order**. This list shows the underlying order before any cameras are pinned.
+4. Tick the cameras you want under **Favourites**. Select **Submit** and reload **Blink Multiview**.
+
+The layout is shared by everyone with dashboard access. Favourites come first in the order you set, regardless of which box you ticked first. For example, if you arrange **Gate, Hall, Garage, Garden** and star **Garden** and **Hall**, you see **★ Hall, ★ Garden, Gate, Garage**. Clearing both stars restores your four-camera order. **Reset order and clear favourites** restores the original automatic layout and removes every star, including those on hidden cameras.
+
+**Security** keeps one arm/disarm control per Blink system in its existing row. The cards below follow your order even when cameras on the same Sync Module are far apart. The badge on each card identifies its system. Arming still applies to the whole system.
+
+**Live View** keeps saved groups and your preferred pair in their own viewing order. Without a preferred pair, **Watch two** follows the first two displayed cameras when at least three are visible. The numbered buttons and **Watch all** also follow the dashboard order. Check the new order before starting a group. Bookmark the Live View tab, since changing the layout can change automatic group links.
+
+Removing an item from the order list leaves the camera visible. Unlisted and newly added cameras follow the ordered ones in the default order, with favourites still pinned first. Preferences track registry entries across renames. Hiding a camera temporarily keeps its preferences, while deleting and re-adding an entity may give it a new registry entry. Editing the layout alone sends no command to Blink.
+
 ## Create your first group
 
 1. Close live viewers. As a Home Assistant administrator, open **Settings → Devices & services → Blink Private Live → Configure**.
@@ -309,7 +325,7 @@ In **Blink Multiview**, select **Live View** to choose cameras. Bookmark `/blink
 | Watch all 7 | All seven visible cameras, if the limit is at least seven |
 | Watch all 10 | All ten visible cameras, if the limit is ten |
 
-Direct White cameras appear first, then the remaining cameras in name order. Groups adapt to the number of active cameras. Hidden and disabled cameras are excluded when the panel is generated. Refresh the dashboard after changing names, visibility or limits. If more than ten are present, the dashboard offers smaller groups.
+By default, direct White cameras appear first, then the remaining cameras in name order. [Camera order and favourites](#camera-order-and-favourites) lets you change this. Groups adapt to the number of active cameras. Hidden and disabled cameras are excluded when the panel is generated. Refresh the dashboard after changing names, visibility or limits. If more than ten are present, the dashboard offers smaller groups.
 
 A lock means the group exceeds your configured limit or a saved member is missing, disabled or hidden. Tap the lock to see the reason without starting any camera. Adjust the limit or the membership in **Configure**, return to **Live View** and refresh before trying again. The limit is shared across viewers. Other live sessions may use some of the available capacity.
 

@@ -69,7 +69,7 @@ class GroupOptionsTests(unittest.IsolatedAsyncioTestCase):
     async def test_manage_groups_position_and_labels(self):
         form = await self.flow.async_step_init()
         keys = [str(k) for k in form["data_schema"].schema]
-        self.assertEqual(keys, ["show_dashboard", "max_live_cameras", "manage_groups",
+        self.assertEqual(keys, ["show_dashboard", "max_live_cameras", "manage_groups", "manage_layout",
                                 "white_webrtc", "white_host", "verified", "clear"])
         base = Path(__file__).resolve().parents[1] / "custom_components/blink_private_live"
         for name in ("strings.json", "translations/en.json"):

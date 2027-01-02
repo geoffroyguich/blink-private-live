@@ -1,4 +1,4 @@
-"""Credential-free setup, camera groups and optional White relay approval."""
+"""Credential-free setup, camera layout, groups and optional White relay approval."""
 
 from collections import Counter
 from uuid import uuid4
@@ -11,6 +11,7 @@ from homeassistant.helpers import selector
 
 from .const import DOMAIN, SHOW_DASHBOARD, WHITE_WEBRTC
 from .groups import GROUPS, PREFERRED, group_name, inventory, member_ids, saved_groups, valid_members
+from .layout import FAVOURITES, ORDER, arrange, camera_row, saved_ids, updated_layout
 from .slots import MAX_CAMERAS, OPTION, configured_limit, valid_limit
 from .white_relay import host_digest, normalize_host
 
@@ -72,6 +73,10 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         entry = self.config_entry
         options = dict(entry.options)
+        if user_input is None:
+            self._opened_options = options.copy()
+        elif user_input.get("manage_layout") and getattr(self, "_opened_options", options) != options:
+            return self.async_abort(reason="options_changed")
         limit = configured_limit(options)
         context = self.hass.data.get(DOMAIN, {}).get(entry.entry_id)
         show = options.get(SHOW_DASHBOARD) is True
@@ -100,6 +105,10 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
                     errors["verified"] = "verification_required"
                 else:
                     options[WHITE_HOST_HASH] = host_digest(host)
+            groups = user_input.get("manage_groups") is True
+            layout = user_input.get("manage_layout") is True
+            if groups and layout:
+                errors["manage_layout"] = "choose_editor"
             if not errors:
                 if show:
                     options[SHOW_DASHBOARD] = True
@@ -113,10 +122,12 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
                     options[WHITE_WEBRTC] = True
                 else:
                     options.pop(WHITE_WEBRTC, None)
-                if user_input.get("manage_groups") is True:
-                    # Save options and the group change together, only at the last step.
+                if groups or layout:
+                    # Save all settings together, only at the last step.
                     self._original = dict(entry.options)
                     self._pending = options
+                    if layout:
+                        return await self.async_step_layout()
                     return await self.async_step_groups()
                 return self.async_create_entry(title="", data=options)
 
@@ -132,6 +143,7 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
                 vol.Optional(SHOW_DASHBOARD, default=show): bool,
                 vol.Optional(OPTION, default=limit): _number(),
                 vol.Optional("manage_groups", default=False): bool,
+                vol.Optional("manage_layout", default=False): bool,
                 vol.Optional(WHITE_WEBRTC, default=options.get(WHITE_WEBRTC) is True): bool,
                 vol.Optional("white_host"): str,
                 vol.Optional("verified", default=False): bool,
@@ -147,6 +159,67 @@ class PrivateLiveOptionsFlow(config_entries.OptionsFlow):
     def _available(self):
         context = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         return inventory(getattr(context, "dashboard_cameras", ()))
+
+    async def async_step_layout(self, user_input=None):
+        """Order existing cameras without mutating entities, groups or live settings."""
+        available = self._available()
+        if not available:
+            return self.async_abort(reason="no_layout_cameras")
+        keys = {camera.entity_id: key for key, camera in available.items()}
+        options = self._pending
+        errors = {}
+        if user_input is None:
+            self._layout_keys = keys
+            rows, _ = arrange([camera_row(self.hass, c) for c in available.values()],
+                              available, options, pin=False)
+            self._base_order = [entity for _, _, entity in rows]
+            self._layout_names = {keys[entity]: name for _, name, entity in rows}
+        elif self.config_entry.options != self._original:
+            return self.async_abort(reason="options_changed")
+        elif keys != self._layout_keys:
+            # An entity ID can be reassigned while the dialog is open.
+            return self.async_abort(reason="cameras_changed")
+        elif user_input.get("reset_layout") is True:
+            data = options.copy()
+            data.pop(ORDER, None)
+            data.pop(FAVOURITES, None)
+            return self.async_create_entry(title="", data=data)
+
+        favs = [key for key in saved_ids(options, FAVOURITES) if key in available]
+        values = {ORDER: self._base_order, FAVOURITES: favs}
+        if user_input is not None:
+            for field, allowed in ((ORDER, keys), (FAVOURITES, available)):
+                chosen = user_input.get(field, values[field])
+                if (not isinstance(chosen, list)
+                        or any(not isinstance(k, str) or k not in allowed for k in chosen)
+                        or len(chosen) != len(set(chosen))):
+                    errors[field] = "invalid_layout"
+                else:
+                    values[field] = chosen
+            if not errors:
+                order = values[ORDER]
+                selected = values[FAVOURITES]
+                data = updated_layout(
+                    options, available,
+                    [keys[e] for e in order] if order != self._base_order else None,
+                    selected if set(selected) != set(favs) else None,
+                )
+                return self.async_create_entry(title="", data=data)
+
+        schema = vol.Schema({
+            vol.Optional(ORDER): selector.EntitySelector(selector.EntitySelectorConfig(
+                include_entities=self._base_order, multiple=True, reorder=True,
+            )),
+            vol.Optional(FAVOURITES): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=_camera_choices(available, self._layout_names), multiple=True,
+                mode=selector.SelectSelectorMode.LIST,
+            )),
+            vol.Optional("reset_layout", default=False): bool,
+        })
+        return self.async_show_form(
+            step_id="layout", last_step=True, errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, values),
+        )
 
     def _save_group(self, replacement=None, preferred=False):
         if self.config_entry.options != self._original:
@@ -254,9 +327,11 @@ def _picker(choices, multiple=False):
     ))
 
 
-def _camera_choices(available):
-    labels = {}
+def _camera_choices(available, titles=None):
+    labels = dict(titles or {})
     for key, camera in available.items():
+        if key in labels:
+            continue
         record = camera.registry_entry
         label = (getattr(record, "name", None) or getattr(camera, "name", None)
                  or camera.entity_id)
