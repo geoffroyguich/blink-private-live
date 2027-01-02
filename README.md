@@ -1,20 +1,20 @@
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.17 beta**
+**Home Assistant custom integration · v0.1.18 beta**
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
 [Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
-**[Guide en français (PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
+**[Guide en français (v0.1.17, PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
 
-## What's new since v0.1.14
+## What's new in v0.1.18
 
-- **Snapshots** opens first. Refresh one thumbnail or all of them. Tapping a photo here leaves the viewer closed.
-- **Live View** brings together individual cameras, automatic groups and your own groups. Pick a preferred pair for **Watch two**. If one feed fails, use **Retry live** when available.
-- **Manage camera groups** is directly below the simultaneous camera limit in **Configure**.
+**Security** now shows a single shield and lock control pair for each Blink system. Underneath, every camera has its own cached thumbnail, a system badge, a read-only **Motion** indicator and a **Detection** control. You can see at a glance which cameras share a system. Security changes still require confirmation.
 
-Manual refreshes and live viewing can wake battery cameras. Security actions require confirmation. Arming or disarming affects a whole Blink system, including hidden cameras.
+The other three tabs, saved groups, live streams and manual refreshes work as before. To monitor motion, arm the system and enable detection on the cameras you want to use.
+
+[Full regression suite](tests/README.md) · [GitHub Actions](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) · [Apache License 2.0](LICENSE)
 
 ## One dashboard, four tabs
 
@@ -51,7 +51,7 @@ In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroygui
 
 ### Manual installation
 
-Download the [v0.1.17 source ZIP](https://github.com/geoffroyguich/blink-private-live/archive/refs/tags/v0.1.17.zip) and extract it. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
+Download the [v0.1.18 source ZIP](https://github.com/geoffroyguich/blink-private-live/archive/refs/tags/v0.1.18.zip) and extract it. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
 
 ## Set up live view
 
@@ -93,13 +93,20 @@ Groups are stored in the Private Live integration options and shared by its admi
 ## Verify the upgrade without changing security settings
 
 - Check the camera count, existing limit and White WebRTC setting. Confirm that the refresh buttons appear only on **Snapshots** and that your group buttons appear only on **Live View**. With preloading off, visiting the four tabs should keep idle cameras idle.
-- Compare Status values with the official Blink device pages. Do not wake a camera to investigate an offline report. Confirm Security groups cameras under their correct systems and includes a small thumbnail on each row. A missing control may mean the corresponding official entity is disabled, hidden, unavailable or cannot be matched. Refresh the dashboard when that changes.
-- With five visible cameras the phone should show rows of two, two and one. On a wide desktop expect three and two. Keep security settings unchanged.
+- Compare Status values with the official Blink device pages. Do not wake a camera to investigate an offline report. Check the system badges beside the camera names and confirm each camera has its own thumbnail. Cameras that share a system should show the same badge. A missing control may mean the corresponding official entity is disabled, hidden, unavailable or cannot be matched. Refresh the dashboard when that changes.
+- On Security, expect two cameras per row on wide screens and one per row on phones. The Snapshots and Live View tabs retain their existing layouts. Keep security settings unchanged.
 - For a check without camera wakes, leave all photos, buttons and security controls untouched. See [test results](TEST_RESULTS.md) for the checks run in the lab.
 
 ## Security controls
 
-**Arm system** requests Arm Away. **Disarm system** applies to that entire Blink system. Both affect all its cameras, even ones hidden from the dashboard. **Enable motion** and **Disable motion** apply only to the camera shown. The detection switch and the separate motion indication have different meanings. A camera needs both an armed system and enabled detection to monitor motion. A clear indication reports no motion in the latest available data. It does not guarantee the device is reachable.
+**Blink systems** shows the latest reported state of each matched system. The filled icon marks its current mode. The outlined icon opens a confirmation. Use the crossed shield to disarm or the lock to arm away. Each command affects the entire system, including cameras hidden from the dashboard. Read the system name and camera list before confirming. On very narrow screens Home Assistant may shorten long names.
+
+**Cameras** shows the last cached image beside two tiles. The image, camera name and system badge have no control action.
+
+- **Motion** is read-only. It shows whether Blink last reported motion. Clear does not establish that the camera is online.
+- **Detection** shows whether motion detection is on or off. Tap this tile to change detection for one camera after confirmation. Its Blink system keeps its current mode. Monitoring motion requires both detection and an armed system.
+
+Unavailable controls cannot send a command. When a control is missing at dashboard load, reload the dashboard after the official Blink entity becomes available.
 
 The dashboard asks for confirmation on every security change. Private Live resolves the matching official Blink entities through the registry and checks the binding again at dispatch. Its two explicit security actions require a signed-in Home Assistant administrator and use the official alarm and switch services. An administrator calling an action directly outside the dashboard bypasses the dashboard dialog. Keep Home Assistant access restricted. A cached status can lag behind the app. Verify important arming changes in the Blink app.
 
@@ -168,6 +175,10 @@ The White client requires public IP resolution, certificate trust and hostname v
 This implementation avoids a competing REST live-view command. A community developer reported that it could leave the camera busy for several minutes. Older relay approval is ignored during direct mode. If a previous approval exists, turning off direct mode restores that prior behaviour.
 
 The White client label ending in 0.1.8 is intentionally retained for interoperability. Normal server verification is set to require, with trust-all disabled. Keep the shipped security settings.
+
+## License
+
+The original integration and test code are licensed under the [Apache License, Version 2.0](LICENSE). Preserve the [NOTICE](NOTICE) and applicable [third-party terms](THIRD_PARTY_NOTICES.md) when redistributing the project.
 
 ## Credits and testing
 

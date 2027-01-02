@@ -1,29 +1,31 @@
-# Blink Private Live 0.1.17 · Test report
+# Blink Private Live 0.1.18 · Security tab test report
 
-Tests ran on 1 January 2027 in an isolated Home Assistant Core 2026.12.4 environment with Chromium, simulated Blink services and generated camera feeds. No personal Home Assistant installation, Blink account or real camera was used.
+2 January 2027 · v0.1.18 beta
 
-## What changed
+Among the 25 existing integration files, only the dashboard generator and the version in the manifest changed from v0.1.17. The release also includes LICENSE and NOTICE in the component directory for installations that only copy this folder. There are no new dependencies. Live streaming, camera discovery, group handling, security services, credentials and strict video server verification are unchanged.
 
-The dashboard generator now separates Snapshots and Live View. The manifest version and initial English setup description were updated. The other 21 integration files match 0.1.16 byte for byte. The settings form, group storage and streaming code are unchanged.
+## Home Assistant and browser checks
 
-## Browser checks
+The lab used Home Assistant Core 2026.12.4, BlinkPy 0.25.9, Chromium, a simulated Blink cloud, four systems and five cameras with synthetic thumbnails. Two cameras shared one system. All commands were confined to the lab.
 
-| Scenario | Result | Observed behavior |
+| Check | Result | Observations |
 | --- | --- | --- |
-| Upgrade and layout | 13/13 | The five entities and two test groups survived the upgrade. The new tabs showed five cached pictures each at 320, 393, 767, 768 and 1440 CSS pixels. The grid changed from two columns to three at 768 pixels. |
-| Tab navigation | 11/11 | All four tabs could be reached at 320 pixels. Tapping a photo on Snapshots left the viewer closed. Visiting tabs sent no live, photo or security commands. |
-| Locked groups | 11/11 | Both an automatic group and a saved group above the limit opened explanations with no players. Back to Live View returned to the group list. |
-| Photos | 21/21 | Refresh photo targeted one camera. Cancelling the batch sent no request. Confirming a batch sent one new request per camera. Five mock timestamps advanced and the recent count showed five changed. |
-| Individual video | 10/10 | Tapping the White photo in Live View opened one direct WebRTC viewer. Its decoded frame count increased. Closing it left no player and caused no extra wake. |
-| Five live feeds | 10/10 | Watch all 5 played four HLS streams and one direct White WebRTC stream. Each decoded frame count advanced over the same 2.2 seconds. Back to Live View removed the players. Each camera had one start and one stop. |
+| Upgrade from 0.1.17 | Passed | Both integrations loaded. The five entity IDs, sidebar setting, limit of five and direct White WebRTC setting were preserved. |
+| Responsive layout | Passed | Tested at 320, 393, 768, 1024 and 1440 CSS pixels with light and dark themes. Five images loaded, each with the expected system badge. The page generated no camera wakes, refresh requests or control changes. |
+| Browser interactions | 35/35 in each theme | Tapping an image, system badge or selected mode did nothing. The opposite mode and Detection tile prompted for confirmation. Cancelling sent no command. Confirming changed just the intended system or camera. Unavailable controls stopped accepting changes and recovered when the test states returned. |
+| Authorization and routing | 13/13 | Requests from non-admins, calls without a user, and mismatched control targets were rejected before any upstream command. |
+| Dashboard comparison | 420/420 | Compared 0–13 cameras, live limits 1–10 and three group configurations. The other tabs and all subviews matched 0.1.17. All security command targets, confirmation messages and thumbnail identities matched. |
 
-Home Assistant scrolls the tab bar on narrow phones. Swipe left along the tabs if Security is partly hidden. Physical phones and the companion app were outside the lab test.
+## Automated tests
 
-This environment blocked network interface discovery for go2rtc. The regular cameras used Home Assistant's HLS path for playback checks. Regular-camera playback with go2rtc remains unverified in this build. HLS cleanup continued for about 15 seconds after returning from the group in the lab. Live playback on a particular installation still depends on its cameras, network and account.
+All 397 development tests passed independently with BlinkPy 0.25.9, 0.26.0 and 0.27.0. These runs exercised local fixtures. They do not change which BlinkPy version Home Assistant installs.
 
-## Automated checks
+The public [test suite](tests/README.md) includes 397 automated tests in 19 Python modules. Four tests extend the previous 393 to cover the new Security layout and its controls. The browser and upgrade scenarios above ran separately in the development lab.
 
-- Compared 420 dashboard configurations with 0.1.16, covering 0–13 cameras, limits 1–10 and automatic, saved and preferred groups. Photo targets, group destinations, camera ordering, single-camera choices, retry actions, Status and Security matched the previous build.
-- All 393 tests passed on final runs with each of BlinkPy 0.25.9, 0.26.0 and 0.27.0.
-- During two initial runs in parallel with browser tests, the existing 0.3-second daily allowance test missed its timing window. The unchanged test passed ten consecutive standalone runs. No timing thresholds were changed.
-- The ZIP includes 69 tests covering dashboard generation, groups, snapshots and retry behavior. The full internal suite additionally covers the streaming and integration code.
+## Field installation check
+
+An installation over v0.1.17 on Home Assistant passed configuration validation and restart. Both integrations loaded. The dashboard retained the four tabs, saved groups, systems and cameras. This check used cached data only. No live viewing, photo refresh or security changes were attempted.
+
+## Limits
+
+The automated runs used simulated cameras and no real Blink account. Phone widths were simulated in Chromium. Home Assistant can shorten long system names at 320 px. The confirmation lists the system and up to five camera names, with a count for additional cameras. On a phone, swipe the tab bar to reach Security. For the first installation check, simply compare the displayed states with the official integration. Leave the controls alone.
