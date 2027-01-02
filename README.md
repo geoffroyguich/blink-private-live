@@ -4,11 +4,11 @@
 
 **Home Assistant custom integration · v0.1.23**
 
-See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
+Watch a Blink camera with **[one-way audio](#one-way-audio)** in Home Assistant, or view up to 10 cameras together in a muted grid. Browse saved photos and request fresh thumbnails on demand. Blink Multiview uses your existing official Blink integration and Home Assistant's built-in cards.
 
 [Install from the repository](#install) · [Previews](#dashboard-previews) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
-**[Guide en français (v0.1.23, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
+**[Guide en français (v0.1.23, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, écoute en direct, création de groupes et visite illustrée des quatre onglets.
 
 ## What's new in v0.1.23
 
@@ -33,7 +33,7 @@ The dashboard retains the same four tabs, camera groups and security confirmatio
 | Tab | Address | What you can do |
 | --- | --- | --- |
 | Snapshots | `/blink-multiview/home` | Enlarge a saved photo and check its age and refresh result. Refresh one camera or request new thumbnails from all visible cameras. |
-| Live View | `/blink-multiview/live` | Tap a photo to watch one camera or choose a group. |
+| Live View | `/blink-multiview/live` | Tap a photo to watch and listen to one camera, or choose a group for a muted grid. |
 | Status | `/blink-multiview/status` | Read the overview, then check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal, snapshot age, model family and last live request. |
 | Security | `/blink-multiview/security` | Check monitoring, motion and system status. Change detection or arm or disarm a system after confirmation. |
 
@@ -44,6 +44,14 @@ The dashboard retains the same four tabs, camera groups and security confirmatio
 The **Offline** label reflects the last known report. An old photo, an idle camera or a failed live view alone cannot trigger it. An unavailable source hides the label, so its absence does not prove that a camera is online. The label leaves saved groups and live controls unchanged.
 
 On a narrow phone, swipe the tab bar left to reach **Security**. On both camera tabs, a phone narrower than 768 CSS pixels shows up to two photos per row with the name above each photo. Five cameras occupy three columns on wider screens. The live players within a group keep a single layout when the screen rotates.
+
+### One-way audio
+
+Open **Blink Multiview → Live View** and tap a camera thumbnail. If the video starts muted, tap the video to show the controls, then select the **speaker** icon. Listening requires no microphone permission. Blink Private Live does not support talkback.
+
+**Watching a group?** Home Assistant mutes the grid. Select **Back to Live View**, then open the camera you want to hear.
+
+Listening has been confirmed on Indoor (1st gen, direct WebRTC), Indoor/Outdoor (3rd gen) and Outdoor 4 cameras. Availability depends on the camera, its settings and the player. If you hear nothing, check your device’s media volume and, where available, [Audio Streaming in Blink’s privacy settings](https://support.blinkforhome.com/new-device-layout-settings).
 
 ## Dashboard previews
 
