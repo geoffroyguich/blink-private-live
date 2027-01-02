@@ -1,6 +1,8 @@
+<img src="custom_components/blink_private_live/brand/icon@2x.png" width="96" height="96" align="right" alt="Blink Private Live icon">
+
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.18 beta**
+**Home Assistant custom integration · v0.1.19 beta**
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
@@ -8,11 +10,13 @@ See your Blink cameras in Home Assistant using your existing official Blink inte
 
 **[Guide en français (v0.1.17, PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
 
-## What's new in v0.1.18
+## What's new in v0.1.19
 
-**Security** now shows a single shield and lock control pair for each Blink system. Underneath, every camera has its own cached thumbnail, a system badge, a read-only **Motion** indicator and a **Detection** control. You can see at a glance which cameras share a system. Security changes still require confirmation.
+**Status** shows a green check for **Online**, a red exclamation mark for **Offline** and an amber warning for missing data. The text remains readable even if your theme changes the colors.
 
-The other three tabs, saved groups, live streams and manual refreshes work as before. To monitor motion, arm the system and enable detection on the cameras you want to use.
+**Security** adds a [monitoring indicator](#monitoring-indicator) under each thumbnail. It combines the last reported connection, the matching system's arming state and that camera's detection switch. It has no control action. Arming and detection changes still require confirmation.
+
+The new **Blink Private Live** icon shows three graphite cameras on a turquoise background.
 
 [Full regression suite](tests/README.md) · [GitHub Actions](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) · [Apache License 2.0](LICENSE)
 
@@ -23,7 +27,7 @@ The other three tabs, saved groups, live streams and manual refreshes work as be
 | Snapshots | `/blink-multiview/home` | Check cached photos, refresh one camera or request new thumbnails from all visible cameras. |
 | Live View | `/blink-multiview/live` | Tap a photo to watch one camera or choose a group. |
 | Status | `/blink-multiview/status` | Check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal and snapshot age. |
-| Security | `/blink-multiview/security` | Check motion and system status. Change detection or arm or disarm a system after confirmation. |
+| Security | `/blink-multiview/security` | Check monitoring, motion and system status. Change detection or arm or disarm a system after confirmation. |
 
 **Snapshots** shows the camera count, the estimated update time and recent refresh results. Tapping a photo here does nothing. Use **Refresh photo** below a camera to request one picture, or **Refresh all thumbnails** to review and confirm a batch. With a single camera, only the individual button is needed.
 
@@ -51,7 +55,7 @@ In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroygui
 
 ### Manual installation
 
-Download the [v0.1.18 source ZIP](https://github.com/geoffroyguich/blink-private-live/archive/refs/tags/v0.1.18.zip) and extract it. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
+Download [Blink_Private_Live_v0.1.19.zip](https://github.com/geoffroyguich/blink-private-live/releases/download/v0.1.19/Blink_Private_Live_v0.1.19.zip). Check its SHA-256 against the [release notes](https://github.com/geoffroyguich/blink-private-live/releases/tag/v0.1.19), then extract it into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
 
 ## Set up live view
 
@@ -81,6 +85,12 @@ To edit a group, return to **Manage camera groups** and select **Edit** beside i
 
 Groups are stored in the Private Live integration options and shared by its administrators. They track Home Assistant registry entries, so renaming a camera keeps its place. After changing the camera list, reload the dashboard. A hidden, disabled or missing member locks the entire saved group until you restore the camera or edit the selection. A camera that is still listed but reported offline can remain a group member. Leave it out of groups you plan to open. Bookmark **Snapshots** or **Live View** because editing a group can change its address.
 
+## Renaming cameras and systems
+
+In the Blink app, give each camera a distinct name. The Security badge uses the Blink **system** name. To update labels after a rename, close live viewers. In Home Assistant, open **Settings → Devices & services → Blink** and use **⋮ → Reload** on the account. Once it loads, reload **Blink Private Live** and reopen Multiview. An ordinary refresh can leave old names visible.
+
+Home Assistant display name overrides can keep a custom label. Leave entity IDs unchanged to preserve references in scripts and automations. Saved groups use registry entries, and names you gave the groups stay the same. Reloading Private Live resets its in-memory viewing counters.
+
 ## Retry one live camera
 
 - If the integration detects a failed start or a dropped feed in a live group, the tile shows **Camera resting**. **Retry live** appears after the rest period, normally 15 seconds and up to five minutes after a White busy response. Waiting alone does not start a new session.
@@ -94,6 +104,7 @@ Groups are stored in the Private Live integration options and shared by its admi
 
 - Check the camera count, existing limit and White WebRTC setting. Confirm that the refresh buttons appear only on **Snapshots** and that your group buttons appear only on **Live View**. With preloading off, visiting the four tabs should keep idle cameras idle.
 - Compare Status values with the official Blink device pages. Do not wake a camera to investigate an offline report. Check the system badges beside the camera names and confirm each camera has its own thumbnail. Cameras that share a system should show the same badge. A missing control may mean the corresponding official entity is disabled, hidden, unavailable or cannot be matched. Refresh the dashboard when that changes.
+- Compare the indicator below each thumbnail with the [monitoring table](#monitoring-indicator). Leave any offline camera alone.
 - On Security, expect two cameras per row on wide screens and one per row on phones. The Snapshots and Live View tabs retain their existing layouts. Keep security settings unchanged.
 - For a check without camera wakes, leave all photos, buttons and security controls untouched. See [test results](TEST_RESULTS.md) for the checks run in the lab.
 
@@ -110,20 +121,34 @@ Unavailable controls cannot send a command. When a control is missing at dashboa
 
 The dashboard asks for confirmation on every security change. Private Live resolves the matching official Blink entities through the registry and checks the binding again at dispatch. Its two explicit security actions require a signed-in Home Assistant administrator and use the official alarm and switch services. An administrator calling an action directly outside the dashboard bypasses the dashboard dialog. Keep Home Assistant access restricted. A cached status can lag behind the app. Verify important arming changes in the Blink app.
 
+### Monitoring indicator
+
+Each camera gets its own read-only indicator under its thumbnail. These colors describe the default Home Assistant themes.
+
+| Indicator | Meaning |
+| --- | --- |
+| Green check · **Monitoring** | The camera last reported online, the system is armed away and detection is on for this camera. |
+| Amber warning · **Detection disabled** | The camera last reported online and its system is armed, but detection is off for this camera. |
+| Blue information icon · **Disarmed** | The camera last reported online and its system is disarmed. Its detection setting may still be on. |
+| Red exclamation mark · **Offline** | The last available camera report says offline. This takes priority over the system and detection settings. |
+| Amber warning · **Unknown** | Home Assistant lacks enough information to determine monitoring. This includes an unavailable camera or an unmatched system. |
+
+Two online cameras on the same armed system can have different indicators because each has a separate detection switch. **Motion** can show **Clear** while a camera is monitoring. These indicators summarize cached settings and connectivity. They cannot confirm that Blink will deliver a notification or save a recording.
+
 ## Reading Status
 
 Status uses cached data from the official Blink integration. The integration checks local fields every 15 seconds. Opening the tab does not send any new snapshot or live command. The displayed snapshot age advances once a minute.
 
 | Field | How to interpret it |
 | --- | --- |
-| Last report | Online or Offline is Blink's last reported state. A matching cached Blink homescreen record that explicitly reports offline takes precedence. Missing or conflicting identities are ignored. Either cache may be stale. This is not a live reachability check. |
+| Last report | Green **Online** and red **Offline** show Blink's last reported state. Amber **No data** means the source is unavailable. Amber **Unknown** means the connection could not be determined. A matching cached Blink homescreen record that explicitly reports offline takes precedence. Missing or conflicting identities are ignored. Either cache may be stale. This is not a live reachability check. |
 | Battery | OK or Low. A cached OK reading does not rule out a battery problem. |
 | Temperature | Calibrated camera temperature when available, otherwise the camera reading. Uses Home Assistant units. |
 | Wi-Fi | Signal strength in dBm. Closer to zero indicates a stronger reported signal. |
 | Sync signal | Raw Blink low-frequency signal level when provided. Displayed separately from Wi-Fi. No assumed conversion to bars, percent or dBm. |
 | Snapshot age | Time since Blink's thumbnail timestamp. An image can change before the timestamp is published. Age alone cannot establish connectivity. |
 
-Unknown means the data was missing or unsuitable. Source unavailable indicates that the official integration's data could not be accessed. A failed live view by itself does not prove a camera is offline.
+Unknown means the data was missing or unsuitable. **No data** indicates that the official integration's data could not be accessed. A failed live view by itself does not prove a camera is offline.
 
 ## How manual photos work
 
