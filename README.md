@@ -6,9 +6,9 @@
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
-[Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
+[Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Previews](#dashboard-previews) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
-**[Guide en français (v0.1.17, PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
+**[Guide en français (v0.1.21, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
 
 ## What's new in v0.1.21
 
@@ -37,6 +37,77 @@ The dashboard retains the same four tabs, camera groups and security confirmatio
 
 On a narrow phone, swipe the tab bar left to reach **Security**. On both camera tabs, a phone narrower than 768 CSS pixels shows up to two photos per row with the name above each photo. Five cameras occupy three columns on wider screens. The live players within a group keep a single layout when the screen rotates.
 
+## Dashboard previews
+
+[See all four tabs side by side on desktop and mobile](preview/README.md) · [Skip to installation](#install)
+
+Captured in Home Assistant Core 2026.12.4 with Blink Private Live v0.1.21, six simulated cameras, AI-generated photos and sample readings. No private footage or account data appears in these previews.
+
+### Snapshots
+
+Refresh one camera or request a batch. Offline cameras are skipped. Kitchen and Driveway have new photos. Front Door has a different image and is still waiting for its timestamp.
+
+<table>
+  <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
+  <tr>
+    <td valign="top" width="76%"><a href="preview/snapshots-desktop.webp"><img src="preview/snapshots-desktop.webp" width="100%" alt="Snapshots on desktop. Six camera thumbnails with photo ages and three recent refresh results"></a></td>
+    <td valign="top" width="24%"><a href="preview/snapshots-mobile.webp"><img src="preview/snapshots-mobile.webp" width="100%" alt="Snapshots on mobile. Two-column photo grid with individual refresh buttons and a pending timestamp for Front Door"></a></td>
+  </tr>
+</table>
+
+[Full-size desktop](preview/snapshots-desktop.webp) · [Full-size mobile](preview/snapshots-mobile.webp)
+
+<details>
+<summary><strong>Live View</strong> · Camera groups and live viewing limits</summary>
+
+Choose a camera or a saved group. The limit is four in this example, so **Watch all 6** is locked. Opening the tab alone leaves the cameras idle with preloading off.
+
+<table>
+  <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
+  <tr>
+    <td valign="top" width="76%"><a href="preview/live-view-desktop.webp"><img src="preview/live-view-desktop.webp" width="100%" alt="Live View on desktop. Live View selector with Entrances and Backyard groups and a locked Watch all 6 button"></a></td>
+    <td valign="top" width="24%"><a href="preview/live-view-mobile.webp"><img src="preview/live-view-mobile.webp" width="100%" alt="Live View on mobile. Group buttons above the six camera choices, with no active stream"></a></td>
+  </tr>
+</table>
+
+[Full-size desktop](preview/live-view-desktop.webp) · [Full-size mobile](preview/live-view-mobile.webp)
+
+</details>
+
+<details>
+<summary><strong>Status</strong> · Connectivity, battery and last live request</summary>
+
+Check the latest readings, model family and last live request. Studio is offline in the desktop example. The phone view shows the first two cameras.
+
+<table>
+  <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
+  <tr>
+    <td valign="top" width="76%"><a href="preview/status-desktop.webp"><img src="preview/status-desktop.webp" width="100%" alt="Status on desktop. Six camera reports, including Studio offline with a low battery"></a></td>
+    <td valign="top" width="24%"><a href="preview/status-mobile.webp"><img src="preview/status-mobile.webp" width="100%" alt="Status on mobile. Kitchen and Driveway reports showing WebRTC and IMMIS respectively"></a></td>
+  </tr>
+</table>
+
+[Full-size desktop](preview/status-desktop.webp) · [Full-size mobile](preview/status-mobile.webp)
+
+</details>
+
+<details>
+<summary><strong>Security</strong> · Arming, motion and monitoring</summary>
+
+Check system arming and each camera’s motion detection separately. Kitchen is disarmed even though detection is on. The phone view shows all four systems and the first three cameras.
+
+<table>
+  <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
+  <tr>
+    <td valign="top" width="76%"><a href="preview/security-desktop.webp"><img src="preview/security-desktop.webp" width="100%" alt="Security on desktop. System controls and six camera cards with monitoring, disarmed, detection disabled and offline indicators"></a></td>
+    <td valign="top" width="24%"><a href="preview/security-mobile.webp"><img src="preview/security-mobile.webp" width="100%" alt="Security on mobile. Four Blink systems and the motion and detection states of Kitchen, Driveway and Front Door"></a></td>
+  </tr>
+</table>
+
+[Full-size desktop](preview/security-desktop.webp) · [Full-size mobile](preview/security-mobile.webp)
+
+</details>
+
 ## Install
 
 Set up the official [Blink integration](https://www.home-assistant.io/integrations/blink/) first and check that it shows your cameras. Choose one installation method. If Blink Private Live is already installed, go to [Update](#update).
@@ -57,7 +128,7 @@ In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroygui
 
 ### Manual installation
 
-For a private test, use the supplied `Blink_Private_Live_v0.1.21.zip` and the SHA-256 in its accompanying instructions. Marketplace and HACS list only published builds. For a published version, get the matching ZIP and SHA-256 from [GitHub Releases](https://github.com/geoffroyguich/blink-private-live/releases). Check the hash before extraction, then extract the ZIP into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
+Get the release ZIP and its matching SHA-256 from [GitHub Releases](https://github.com/geoffroyguich/blink-private-live/releases). Check the hash before extraction, then extract the ZIP into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
 
 ## Set up live view
 
