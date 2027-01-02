@@ -25,6 +25,8 @@ class Entity:
         return self.camera is not None
 
 class SnapshotTests(unittest.IsolatedAsyncioTestCase):
+    NOW = 1700000100
+
     @classmethod
     def setUpClass(cls):
         pkg = ModuleType("private_testing_snapshots")
@@ -50,6 +52,7 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.reg.async_get_entity_id.side_effect = lambda d,p,k: "camera.renamed_" + k.split("-")[0]
         self.enterContext(patch.object(m.er, "async_get", return_value=self.reg))
         self.enterContext(patch.object(m, "SPACING", 0))
+        self.wall = self.enterContext(patch.object(m, "time", return_value=self.NOW + .25))
         reg = self.enterContext(patch.object(m.service,"async_register_admin_service"))
         m.register(self.hass)
         self.route, self.schema = reg.call_args.args[3:5]
@@ -61,6 +64,16 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
     def expected(self, name):
         return call("blink","trigger_camera",{"entity_id":"camera.renamed_"+name},blocking=True,context=self.user)
 
+    def stamp(self, offset):
+        return f"https://example.invalid/thumb?ts={self.NOW + offset}&token=secret"
+
+    def freshness(self, entity):
+        attrs = self.m.metadata(entity)
+        self.assertNotIn("secret", str(attrs))
+        self.assertNotIn("example.invalid", str(attrs))
+        self.assertNotIn("previous", attrs)
+        return attrs["snapshot_freshness"]
+
     async def test_single_renamed_context_and_repeat(self):
         await self.request(self.a.entity_id,self.a.entity_id)
         await self.q.worker
@@ -69,6 +82,7 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.sender.await_args_list,[self.expected("a")])
         self.reg.async_get_entity_id.assert_called_once_with("camera","blink","a-camera")
         self.assertEqual(self.a._photo.status,"Waiting for photo")
+        self.assertIsNone(self.freshness(self.a))
 
     async def test_reject_mixed_or_hidden_without_partial_dispatch(self):
         for name in ["camera.foreign",self.b.entity_id]:
@@ -131,6 +145,8 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         await self.q.worker
         self.assertEqual(self.a._photo.status,"Update unconfirmed")
         self.assertEqual(self.b._photo.status,"Request failed")
+        self.assertEqual(self.freshness(self.a), "unconfirmed")
+        self.assertIsNone(self.freshness(self.b))
         self.assertNotIn("secret",str(self.m.metadata(self.b)))
         self.assertEqual(self.sender.await_count,2)
 
@@ -144,11 +160,162 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.a.camera.image_from_cache=b"updated"
         self.q.observe(None)
         self.assertEqual(photo.status,"Image changed")
-        self.assertIsNone(photo.previous)
-        photo.deadline=self.m.monotonic()-1
-        self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "image_only")
+        # Keep comparing while the timestamp lags, then clear all evidence.
+        with patch.object(self.m, "monotonic", return_value=photo.expires):
+            self.q.observe(None)
         self.assertEqual(photo.status,"")
+        self.assertIsNone(photo.previous)
+        self.assertIsNone(self.freshness(self.a))
         self.assertEqual(self.sender.await_count,1)
+
+    async def test_bytes_then_time_strictly_after_dispatch(self):
+        self.a.camera.thumbnail = self.stamp(-600)
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.wall.return_value = self.NOW + 10
+        self.a.camera.image_from_cache = b"new"
+        for offset in (-600, -30, 0):
+            self.a.camera.thumbnail = self.stamp(offset)
+            self.q.observe(None)
+            self.assertEqual(self.freshness(self.a), "image_only")
+        self.a.camera.thumbnail = self.stamp(1)
+        self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "newer_photo")
+        self.assertIsNone(self.a._photo.previous)
+        self.sender.assert_awaited_once()
+
+    async def test_time_first_needs_bytes_before_reporting_newer_photo(self):
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.wall.return_value = self.NOW + 20
+        self.a.camera.thumbnail = self.stamp(10)
+        self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "time_only")
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.deadline + 1):
+            self.q.observe(None)
+            self.assertEqual(self.freshness(self.a), "time_only")
+            self.a.camera.image_from_cache = b"new"
+            self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "newer_photo")
+        self.sender.assert_awaited_once()
+
+    async def test_no_change_claim_from_cold_or_empty_baseline(self):
+        self.a.camera.image_from_cache = None
+        self.b.camera.image_from_cache = b""
+        await self.request(self.a.entity_id, self.b.entity_id)
+        await self.q.worker
+        self.wall.return_value = self.NOW + 20
+        self.a.camera.image_from_cache = self.b.camera.image_from_cache = b"newly loaded"
+        self.b.camera.thumbnail = self.stamp(10)
+        self.q.observe(None)
+        self.assertIsNone(self.freshness(self.a))
+        self.assertEqual(self.freshness(self.b), "time_only")
+        with patch.object(self.m, "monotonic", return_value=self.b._photo.deadline + 1):
+            self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "unconfirmed")
+        self.assertEqual(self.freshness(self.b), "time_only")
+        self.assertEqual(self.sender.await_count, 2)
+
+    async def test_bad_or_future_timestamp_never_promoted_by_clock_alone(self):
+        self.a.camera.thumbnail = self.stamp(10)
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.a.camera.image_from_cache = b"new"
+        for value in (None, "malformed", self.stamp(2) + "&ts=1700000102", self.stamp(15)):
+            self.a.camera.thumbnail = value
+            self.q.observe(None)
+            self.assertEqual(self.freshness(self.a), "image_only")
+        self.wall.return_value = self.NOW + 30
+        for offset in (10, 15):
+            self.a.camera.thumbnail = self.stamp(offset)
+            self.q.observe(None)
+            self.assertEqual(self.freshness(self.a), "image_only")
+        self.a.camera.thumbnail = self.stamp(25)
+        self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "newer_photo")
+        self.assertFalse(self.a._photo.ignored_stamps)
+        self.sender.assert_awaited_once()
+
+    async def test_changed_then_reverted_image_is_not_paired_with_later_time(self):
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.a.camera.image_from_cache = b"changed"
+        self.q.observe(None)
+        self.wall.return_value = self.NOW + 30
+        self.a.camera.thumbnail = self.stamp(25)
+        for value in (b"old", None, b""):
+            self.a.camera.image_from_cache = value
+            self.q.observe(None)
+            self.assertEqual(self.freshness(self.a), "image_only")
+        self.sender.assert_awaited_once()
+
+    async def test_dispatch_times_are_individual_but_expiry_is_shared(self):
+        async def handoff(*args, **kwargs):
+            if args[2]["entity_id"] == "camera.renamed_a":
+                self.wall.return_value = self.NOW + 20
+        self.sender.side_effect = handoff
+        await self.request(self.a.entity_id, self.b.entity_id)
+        await self.q.worker
+        self.assertEqual(self.a._photo.expires, self.b._photo.expires)
+        self.a.camera.image_from_cache = self.b.camera.image_from_cache = b"changed"
+        self.a.camera.thumbnail = self.b.camera.thumbnail = self.stamp(10)
+        self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "newer_photo")
+        self.assertEqual(self.freshness(self.b), "image_only")
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.expires - 1):
+            self.q.observe(None)
+        self.assertEqual(self.freshness(self.a), "newer_photo")
+        self.assertEqual(self.freshness(self.b), "image_only")
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.expires):
+            self.q.observe(None)
+        for entity in (self.a, self.b):
+            self.assertIsNone(self.freshness(entity))
+            self.assertEqual(entity._photo.status, "")
+        self.assertEqual(self.sender.await_count, 2)
+
+    async def test_unconfirmed_can_recover_without_another_request(self):
+        self.sender.side_effect = [None, TimeoutError()]
+        await self.request(self.a.entity_id, self.b.entity_id)
+        await self.q.worker
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.deadline + 60):
+            self.q.observe(None)
+            for entity in (self.a, self.b):
+                self.assertEqual(self.freshness(entity), "unconfirmed")
+                entity.camera.thumbnail = self.stamp(15)
+                entity.camera.image_from_cache = b"new"
+            self.wall.return_value = self.NOW + 450
+            self.q.observe(None)
+        for entity in (self.a, self.b):
+            self.assertEqual(self.freshness(entity), "newer_photo")
+        self.assertEqual(self.sender.await_count, 2)
+
+    async def test_expired_cache_evidence_does_not_resurrect_result(self):
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.wall.return_value = self.NOW + 901
+        self.a.camera.image_from_cache = b"too late"
+        self.a.camera.thumbnail = self.stamp(5)
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.expires + 1):
+            self.q.observe(None)
+            self.q.observe(None)
+        self.assertIsNone(self.freshness(self.a))
+        self.assertEqual(self.a._photo.status, "")
+        self.sender.assert_awaited_once()
+
+    async def test_double_tap_keeps_evidence_but_new_manual_skip_clears_it(self):
+        await self.request(self.a.entity_id)
+        await self.q.worker
+        self.a.camera.image_from_cache = b"new"
+        self.q.observe(None)
+        self.a._relay.busy = True
+        await self.request(self.a.entity_id)
+        self.assertEqual(self.freshness(self.a), "image_only")
+        with patch.object(self.m, "monotonic", return_value=self.a._photo.next_allowed + 1):
+            await self.request(self.a.entity_id)
+        self.assertEqual(self.a._photo.status, "Skipped live view")
+        self.assertIsNone(self.freshness(self.a))
+        self.sender.assert_awaited_once()
 
     async def test_absent_image_and_late_receipt(self):
         await self.request(self.a.entity_id)
@@ -211,5 +378,8 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("'camera_view': 'live'", str(status))
         for key in ("blink_battery","blink_wifi_dbm","blink_temperature","blink_connectivity","snapshot_time"):
             self.assertIn(key,str(status))
-            self.assertNotIn(key,str(home))
+            if key == "snapshot_time":
+                self.assertIn(key, str(home))
+            else:
+                self.assertNotIn(key, str(home))
             self.assertNotIn(key,str(live))

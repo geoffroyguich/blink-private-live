@@ -802,15 +802,20 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_owner_is_told_when_a_consumer_is_turned_away(self):
         told = []
         camera = FakeCamera(silent=True)
-        relay = self.make_relay(camera, start=0.2, failed_rest=0.4, cooldown=0.01, on_refused=lambda: told.append(1))
+        # Leave a real gap between the two gates, even under a loaded CI runner.
+        # Previously a 50 ms delay could let both expire before the second check.
+        relay = self.make_relay(camera, start=0.2, failed_rest=0.4, quiet=30, cooldown=0.01,
+                                on_refused=lambda: told.append(1))
         with self.assertLogs(relay_module._LOGGER, "WARNING"):
             await self.connect(relay)
             await self.until(lambda: camera.opens == 1 and not relay.busy)
         self.assertEqual(told, [])  # a live view that was tried is not a refusal
+        self.assertTrue(relay.resting())
         self.assertTrue(await self.refused(relay))  # the camera rests: turned away at the door
         self.assertEqual(len(told), 1)
-        await asyncio.sleep(0.45)
-        self.assertTrue(await self.refused(relay))  # held until the camera is opened again
+        await self.until(lambda: not relay.resting())
+        self.assertIsNone(relay.would_refuse())  # explicit reopen would now work
+        self.assertTrue(await self.refused(relay))  # automatic reconnect is still refused
         self.assertEqual(len(told), 2)
         self.assertEqual(camera.opens, 1)
 

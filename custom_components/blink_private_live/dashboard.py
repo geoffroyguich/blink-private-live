@@ -108,6 +108,9 @@ def _photo_tile(entity, name, *, phone, refresh):
         if phone:
             button["show_icon"] = False
         cards.append(button)
+        # Keep the age mounted even when the recent refresh result expires.
+        # The card reads only this tile's existing HA state.
+        cards.append({**_text(_photo_note(entity, phone=phone)), "text_only": True})
     else:
         picture["tap_action"] = {"action": "more-info"}
     return _stack(*cards)
@@ -127,26 +130,71 @@ def _photo_grids(items, labels, *, refresh):
     ]
 
 
+# A refresh has one outcome per camera. A split cache update may change it
+# on a later poll. Only render fixed text, even when a state is unavailable.
+_PHOTO_RESULT = """{% set s = state_attr(e, 'snapshot_refresh') -%}
+{% set f = state_attr(e, 'snapshot_freshness') -%}
+{% set result = (
+    'unavailable' if not has_value(e) else
+    f if f in ['newer_photo', 'time_only', 'image_only', 'unconfirmed'] else
+    'pending' if s in ['Queued', 'Requesting photo', 'Waiting for photo'] else
+    'skipped' if s in ['Skipped', 'Skipped live view', 'Skipped unavailable'] else
+    'failed' if s == 'Request failed' else
+    'unconfirmed' if s == 'Update unconfirmed' else
+    'image_only' if s == 'Image changed' else ''
+) -%}
+"""
+_AGE = """{% set stamp = as_timestamp(state_attr(e, 'snapshot_time'), none) if has_value(e) else none -%}
+{% set current = as_timestamp(now()) -%}
+{% set age = ((current - stamp) / 60) | int if stamp != none and 0 < stamp <= current else -1 -%}
+"""
+_AGE_TEXT = """{% if age < 0 %}Unknown{% elif age < 1 %}Just now{% elif age < 60 %}{{ age }} min ago{% elif age < 1440 %}{{ age // 60 }} h {{ age % 60 }} min ago{% else %}{{ age // 1440 }} d {{ (age % 1440) // 60 }} h ago{% endif %}"""
+
+
+def _photo_note(entity, *, phone=False):
+    """Blink's reported age and, separately, the latest manual refresh outcome."""
+    label = "" if phone else "Snapshot age · "
+    return (
+        "{% set e = " + json.dumps(entity) + " -%}\n" + _AGE + _PHOTO_RESULT
+        + '<ha-icon icon="mdi:clock-outline"></ha-icon> ' + label + "**" + _AGE_TEXT + "**"
+        + """
+
+{% if result == 'newer_photo' -%}
+<ha-alert alert-type="success"><b>New photo</b></ha-alert>
+{%- elif result == 'image_only' -%}
+<ha-alert alert-type="warning"><b>Image changed</b><br>Time pending</ha-alert>
+{%- elif result == 'time_only' -%}
+<ha-alert alert-type="warning"><b>Time updated</b><br>Image unconfirmed</ha-alert>
+{%- elif result == 'pending' -%}
+<ha-alert alert-type="info">{{ 'Queued' if s == 'Queued' else 'Waiting for photo' }}</ha-alert>
+{%- elif result == 'skipped' -%}
+<ha-alert alert-type="info">{{ 'Skipped · live' if s == 'Skipped live view' else 'Skipped · unavailable' if s == 'Skipped unavailable' else 'Skipped' }}</ha-alert>
+{%- elif result == 'failed' -%}
+<ha-alert alert-type="error">Request failed</ha-alert>
+{%- elif result == 'unconfirmed' -%}
+<ha-alert alert-type="warning">No update confirmed</ha-alert>
+{%- elif result == 'unavailable' -%}
+<ha-alert alert-type="warning">Unavailable</ha-alert>
+{%- endif %}"""
+    )
+
+
 def _progress(items):
-    # Fixed text only. Camera names and raw Blink fields never become template code.
     return """
-{% set ns = namespace(wait=0, changed=0, skip=0, failed=0, old=0) -%}
+{% set ns = namespace(pending=0, newer_photo=0, image_only=0, time_only=0, skipped=0, failed=0, unconfirmed=0) -%}
 {% for e in """ + json.dumps(items) + """ -%}
-{% set s = state_attr(e, 'snapshot_refresh') -%}
-{% if s in ['Queued','Requesting photo','Waiting for photo'] -%}
-{% set ns.wait = ns.wait + 1 -%}
-{% elif s == 'Image changed' -%}
-{% set ns.changed = ns.changed + 1 -%}
-{% elif s in ['Skipped','Skipped live view','Skipped unavailable'] -%}
-{% set ns.skip = ns.skip + 1 -%}
-{% elif s == 'Request failed' -%}
-{% set ns.failed = ns.failed + 1 -%}
-{% elif s == 'Update unconfirmed' -%}
-{% set ns.old = ns.old + 1 -%}
-{% endif -%}
+""" + _PHOTO_RESULT + """
+{%- if result == 'newer_photo' %}{% set ns.newer_photo = ns.newer_photo + 1 %}
+{%- elif result == 'image_only' %}{% set ns.image_only = ns.image_only + 1 %}
+{%- elif result == 'time_only' %}{% set ns.time_only = ns.time_only + 1 %}
+{%- elif result == 'pending' %}{% set ns.pending = ns.pending + 1 %}
+{%- elif result == 'skipped' %}{% set ns.skipped = ns.skipped + 1 %}
+{%- elif result == 'failed' %}{% set ns.failed = ns.failed + 1 %}
+{%- elif result == 'unconfirmed' %}{% set ns.unconfirmed = ns.unconfirmed + 1 %}
+{%- endif -%}
 {% endfor -%}
-{% if ns.wait + ns.changed + ns.skip + ns.failed + ns.old > 0 %}
-**Recent refreshes** · {{ ns.changed }} changed{% if ns.wait %} · {{ ns.wait }} pending{% endif %}{% if ns.skip %} · {{ ns.skip }} skipped{% endif %}{% if ns.failed %} · {{ ns.failed }} failed{% endif %}{% if ns.old %} · {{ ns.old }} unconfirmed{% endif %}
+{% if ns.pending + ns.newer_photo + ns.image_only + ns.time_only + ns.skipped + ns.failed + ns.unconfirmed > 0 %}
+**Recent refreshes**{% if ns.newer_photo %} · {{ ns.newer_photo }} new photo{{ 's' if ns.newer_photo != 1 else '' }}{% endif %}{% if ns.image_only %} · {{ ns.image_only }} image{{ 's' if ns.image_only != 1 else '' }} changed (time pending){% endif %}{% if ns.time_only %} · {{ ns.time_only }} timestamp only{% endif %}{% if ns.pending %} · {{ ns.pending }} pending{% endif %}{% if ns.skipped %} · {{ ns.skipped }} skipped{% endif %}{% if ns.failed %} · {{ ns.failed }} failed{% endif %}{% if ns.unconfirmed %} · {{ ns.unconfirmed }} unconfirmed{% endif %}
 {% endif %}"""
 
 
@@ -188,9 +236,7 @@ _REPORT = """{% set e = ENTITY -%}
 """
 
 # HA supplies the icons and theme colors. Keep the words visible in every theme.
-_STATUS = _REPORT + """\
-{% set stamp = as_timestamp(state_attr(e, 'snapshot_time'), none) -%}
-{% set age = ((as_timestamp(now()) - stamp) / 60) | int if stamp != none else -1 -%}
+_STATUS = _REPORT + _AGE + """\
 Last report
 
 {% if status == 'Online' -%}
@@ -203,7 +249,29 @@ Last report
 <ha-alert alert-type="warning"><b>Unknown</b></ha-alert>
 {%- endif %}
 
-Snapshot age<br>**{% if age < 0 %}Unknown{% elif age < 1 %}Just now{% elif age < 60 %}{{ age }} min ago{% elif age < 1440 %}{{ age // 60 }} h {{ age % 60 }} min ago{% else %}{{ age // 1440 }} d {{ (age % 1440) // 60 }} h ago{% endif %}**"""
+Snapshot age<br>**""" + _AGE_TEXT + "**"
+
+
+# Label the *observed* upstream protocol separately from the configured path.
+# Direct WebRTC never sends media through this integration.
+_IDENTITY = """{% set e = ENTITY -%}
+{% set model = state_attr(e, 'blink_model_family') -%}
+{% set code = state_attr(e, 'blink_model_code') -%}
+{% set protocol = state_attr(e, 'last_live_protocol') -%}
+{% set evidence = state_attr(e, 'last_live_evidence') -%}
+{% set direct = state_attr(e, 'live_view_path') == 'Direct WebRTC' -%}
+{% if has_value(e) -%}
+Model family · **{{ model or 'Unknown' }}**{% if code and code != 'unlisted' %} (`{{ code }}`){% endif %}<br>
+{% if evidence and evidence != 'No attempt yet' -%}
+Last live request · {% if protocol %}**{{ protocol }}** · {% elif direct %}Direct WebRTC · {% endif %}{{ evidence }}
+{%- else -%}
+{{ 'Direct WebRTC' if direct else 'Blink relay' }} · No live request yet
+{%- endif %}
+{%- else -%}
+Model and live details unavailable
+{%- endif %}"""
+
+
 _METRICS = """{% set e = ENTITY -%}
 {% set battery = state_attr(e, 'blink_battery') or 'Unknown' -%}
 {% set wifi = state_attr(e, 'blink_wifi_dbm') -%}
@@ -221,7 +289,8 @@ _METRICS = """{% set e = ENTITY -%}
 def _status_card(entity, name):
     left = _stack(_thumbnail(entity), _text(_STATUS.replace("ENTITY", json.dumps(entity))))
     right = _text(_METRICS.replace("ENTITY", json.dumps(entity)))
-    return _stack(_stack(left, right, row=True), title=name)
+    identity = _text(_IDENTITY.replace("ENTITY", json.dumps(entity)))
+    return _stack(_stack(left, right, row=True), identity, title=name)
 
 
 def _inert(*, tile=False):
@@ -467,7 +536,7 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
 
     if items:
         total = f"**{count} camera{'s' if count != 1 else ''}**"
-        photos.append(_text(f"{total} · Photos may take 5 min to update.\n\n" + _progress(items)))
+        photos.append(_text(f"{total} · Snapshot age uses Blink's timestamp. Updates can take 5 min or more. Results stay for 15 min.\n\n" + _progress(items)))
         photos.extend(_photo_grids(items, labels, refresh=True))
 
         target = "a photo or group" if count > 1 else "a photo"

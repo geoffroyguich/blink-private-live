@@ -391,6 +391,8 @@ class Direct:
         self.result = ENDED_NONE
         self.detail = "Direct Blink WebRTC enabled"
         self.diagnostic = "White direct WebRTC, no offer yet"
+        self.last_protocol = None
+        self.last_evidence = "No attempt yet"
 
     def seconds(self):
         now = monotonic()
@@ -399,7 +401,8 @@ class Direct:
         return sum(seconds for _, seconds in self.history)
 
     def attributes(self):
-        return {"last_live_view": self.result, "last_live_view_detail": self.detail,
+        return {"last_live_protocol": self.last_protocol, "last_live_evidence": self.last_evidence,
+                "last_live_view": self.result, "last_live_view_detail": self.detail,
                 "last_live_view_diagnostics": self.call.diagnostic() if self.call else self.diagnostic,
                 "live_seconds_last_24h": round(self.seconds())}
 
@@ -407,6 +410,8 @@ class Direct:
         self.result = ENDED_FAILED
         self.detail = text
         self.diagnostic = "White direct WebRTC, no request sent"
+        self.last_protocol = None
+        self.last_evidence = "No request sent"
         self.changed()
         _error(send, text)
 
@@ -507,6 +512,13 @@ class Direct:
             if not call.session and call.session_drops and not call.answer:
                 detail += ". No session accepted. Check ID rejects in diagnostics"
             self.detail = "White direct WebRTC. " + detail
+            # A local offer alone says nothing about Blink's response. Media flows
+            # directly to the browser, so even a valid answer cannot prove playback.
+            self.last_protocol = "WebRTC" if call.answer is not None else None
+            self.last_evidence = (
+                "SDP answer received" if call.answer is not None else
+                "No SDP answer" if call.sent is not None else "No request sent"
+            )
             self.diagnostic = call.diagnostic()
             self.call = None
             self.changed()

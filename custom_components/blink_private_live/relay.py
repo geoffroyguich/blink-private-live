@@ -86,6 +86,25 @@ def _diagnostics_of(error: Exception) -> str:
     return text if isinstance(text, str) else ""
 
 
+def _observation(stream: Any, protocol: str | None, reason: str) -> tuple[str | None, str]:
+    """Report the latest offer and media data. Never infer browser playback."""
+    try:
+        facts = getattr(stream, "_pl", None)
+        protocol = getattr(facts, "offered_protocol", protocol)
+        if type(protocol) is not str or protocol not in ("IMMIS", "RTSPS", "RTSP", "Other"):
+            protocol = None
+        if reason == ENDED_UNSUPPORTED:
+            return protocol, "Unsupported offer"
+        if getattr(facts, "first_video", None) is not None and getattr(facts, "video_bytes", 0) > 0:
+            return protocol, "Video data received"
+        if protocol:
+            return protocol, "No video received"
+    except Exception:
+        # A reporting problem must never prevent release of the camera slot.
+        return None, "Unavailable"
+    return None, "No protocol observed"
+
+
 class _Tap:
     """A consumer's writer as BlinkPy sees it.
 
@@ -178,6 +197,8 @@ class LocalLiveRelay:
 
         self.unsupported = False
         self.live = False
+        self.last_protocol: str | None = None
+        self.last_evidence = "No attempt yet"
         self.last_ended = ENDED_NONE
         self.last_detail = ""
         self.last_diagnostics = ""  # what Blink's answer and its video server looked like
@@ -485,6 +506,7 @@ class LocalLiveRelay:
         camera = stream = feed = None
         reason = ENDED_FAILED
         problem = ""  # what went wrong, in words that are safe to log
+        protocol = None
         looked = ""  # what Blink's answer looked like, when no stream came of it
         turned_away = ""  # why the consumers were not served at all, if they were not
         try:
@@ -574,22 +596,24 @@ class LocalLiveRelay:
                 else:
                     problem = f"no video arrived within {self._start_seconds:.0f} s"
             except (NotImplementedError, StreamUnsupported) as err:
-                # Only Blink's newer "immis" transport can be played. Blink has already
-                # been asked to start the camera, so make sure that never happens again.
+                # This offer cannot be used. Do not infer what Blink might offer later.
                 reason = ENDED_UNSUPPORTED
                 self.unsupported = True
                 looked = _diagnostics_of(err)
+                protocol = getattr(err, "offered_protocol", None)
                 offered = f" ({err})" if isinstance(err, StreamUnsupported) and str(err) else ""
                 problem = (
-                    f"Blink offers this camera's live view only over its older transport{offered}, "
-                    "which cannot be played. It will not be woken again until the integration is reloaded"
+                    f"Blink offered an unsupported transport{offered} for this request. "
+                    "Live view is paused until the integration is reloaded"
                 )
             except StreamRefused as err:
                 problem = f"Blink did not start the live view ({err})"
                 looked = _diagnostics_of(err)
+                protocol = getattr(err, "offered_protocol", None)
             except StreamFailed as err:
                 problem = str(err)
                 looked = _diagnostics_of(err)
+                protocol = getattr(err, "offered_protocol", None)
             except KeyError as err:
                 if err.args == ("server",):
                     problem = "Blink returned no stream address (camera busy, offline or throttled)"
@@ -615,6 +639,7 @@ class LocalLiveRelay:
                     seconds = now - started
                     self._usage.append((now, seconds))
                     self._next_start = now + self._cooldown_seconds
+                    self.last_protocol, self.last_evidence = _observation(stream, protocol, reason)
                     self.last_ended = reason
                     self.start_failed = watched and self._video_at is None and reason != ENDED_LIMIT
                     if watched:

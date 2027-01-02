@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
-from time import monotonic
+from time import monotonic, time
 
 import voluptuous as vol
 
@@ -17,7 +17,7 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 
 from .const import DOMAIN
-from .readings import readings
+from .readings import readings, thumbnail_epoch
 
 ACTION = "refresh_snapshots"
 # BlinkPy 0.25.9 uses integer seconds and requires a gap strictly greater than 5.
@@ -26,7 +26,7 @@ DOUBLE_TAP = 15
 CALL_LIMIT = 35
 MAX_QUEUE_AGE = 180
 CACHE_WAIT = 390  # Allow at least one normal five-minute official poll.
-RESULT_TTL = 240
+RESULT_TTL = 15 * 60  # Shared by the batch, including queue and cache wait.
 
 
 def _fingerprint(camera):
@@ -37,26 +37,76 @@ def _fingerprint(camera):
 
 @dataclass
 class Photo:
+    """Evidence in the local cache since the latest manual request for this camera."""
+
     status: str = ""
+    freshness: str | None = None
     previous: int | None = None
+    requested_at: float | None = None
+    ignored_stamps: set[int] = field(default_factory=set, repr=False)
     deadline: float = 0
+    expires: float = 0
     next_allowed: float = 0
+
+    def begin(self, camera):
+        # Compare Blink's integer UTC timestamp with dispatch, not the click.
+        # Other cameras may have spent minutes in the same queue.
+        self.previous = _fingerprint(camera)
+        self.requested_at = time()
+        existing = thumbnail_epoch(getattr(camera, "thumbnail", None))
+        if existing is not None and existing > self.requested_at:
+            self.ignored_stamps.add(existing)
+        self.status = "Requesting photo"
+
+    def _newer_stamp(self, camera):
+        stamp = thumbnail_epoch(getattr(camera, "thumbnail", None))
+        if stamp is None or stamp <= self.requested_at:
+            return False
+        # Never promote a future stamp simply because the clock caught up.
+        if stamp > time():
+            self.ignored_stamps.add(stamp)
+        return stamp not in self.ignored_stamps
+
+    def _forget(self):
+        self.previous = self.requested_at = None
+        self.ignored_stamps.clear()
 
     def finish(self, result):
         self.status = result
-        self.previous = None
-        self.deadline = monotonic() + RESULT_TTL
+        self.deadline = self.expires
+        if result == "Update unconfirmed":
+            # A service timeout or slow official poll can still deliver a photo.
+            self.freshness = self.freshness or "unconfirmed"
+        else:
+            self._forget()
 
     def observe(self, camera):
-        if self.status == "Waiting for photo":
-            current = _fingerprint(camera)
-            if current is not None and current != self.previous:
-                self.finish("Image changed")
-            elif monotonic() >= self.deadline:
-                self.finish("Update unconfirmed")
-        elif self.status and self.deadline and monotonic() >= self.deadline:
-            self.status = ""
-            self.deadline = 0
+        if not self.deadline:
+            return
+        now = monotonic()
+        if now >= self.expires:
+            self._forget()
+            self.status, self.freshness = "", None
+            self.deadline = self.expires = 0
+            return
+        if self.requested_at is None:
+            return
+        if self.status == "Waiting for photo" and now >= self.deadline:
+            self.finish("Update unconfirmed")
+
+        # BlinkPy can replace the image and the thumbnail metadata separately.
+        # A cold cache filling up is not evidence of a changed picture.
+        current = _fingerprint(camera)
+        changed = self.previous is not None and current is not None and current != self.previous
+        newer = self._newer_stamp(camera)
+        if changed and newer:
+            self.freshness = "newer_photo"
+            self.finish("Image changed")
+        elif changed:
+            self.status, self.freshness = "Image changed", "image_only"
+            self.deadline = self.expires
+        elif newer and self.status != "Image changed":
+            self.freshness = "time_only"
 
 
 def visible(entity):
@@ -71,7 +121,8 @@ def _metric(hass):
 def metadata(entity):
     camera = entity._current_camera()
     return {**readings(camera, celsius=_metric(entity.hass)),
-            "snapshot_refresh": entity._photo.status}
+            "snapshot_refresh": entity._photo.status,
+            "snapshot_freshness": entity._photo.freshness}
 
 
 def _official(hass, entity):
@@ -106,9 +157,11 @@ def register(hass):
         }
         if not ids or any(name not in choices for name in ids):
             raise HomeAssistantError("Select current Blink Private Live cameras. Reload the dashboard.")
+        # Keep the first result visible as long as the last one in this action.
+        expires = monotonic() + RESULT_TTL
         for name in ids:
             queue, entity = choices[name]
-            queue.add(entity, call.context)
+            queue.add(entity, call.context, expires=expires)
 
     service.async_register_admin_service(
         hass, DOMAIN, ACTION, refresh, vol.Schema({vol.Required("entity_id"): cv.entity_ids})
@@ -155,22 +208,19 @@ class PhotoQueue:
         if self.worker:
             self.worker.cancel()
 
-    def add(self, entity, context):
+    def add(self, entity, context, *, expires):
         now = monotonic()
         if self.closed or entity in self.pending:
             return
-        photo = entity._photo
-        if now < photo.next_allowed:
+        if now < entity._photo.next_allowed:
             return
+        entity._photo = photo = Photo(status="Queued", expires=expires)
         if _busy(entity):
             photo.finish("Skipped live view")
             entity.async_write_ha_state()
             return
         self.pending.add(entity)
         self.jobs.append((entity, context, now))
-        photo.status = "Queued"
-        photo.deadline = 0
-        photo.previous = None
         entity.async_write_ha_state()
         if self.worker is None or self.worker.done():
             self.worker = self.entry.async_create_background_task(
@@ -215,8 +265,7 @@ class PhotoQueue:
         if _busy(entity):
             photo.finish("Skipped live view")
             return
-        photo.previous = _fingerprint(camera)
-        photo.status = "Requesting photo"
+        photo.begin(camera)
         entity.async_write_ha_state()
         self.next_dispatch = monotonic() + SPACING
         try:

@@ -153,9 +153,22 @@ class ReadingTests(unittest.TestCase):
             for query in ("", "ts=1700000001", "ts=-1700000000", "ts=0000000000",
                           "ts=1700000000000", "ts=1700000000.1", "ts=1700000000&ts=",
                           "ts=1700000000&ts=1700000000", "token=1700000000",
+                          "ts=17000\n00000", "ts=17000\t00000", "ts=17000\r00000",
+                          "ts=1700000000&%74s=1699999999",
                           "ts=1700000000" + "&a=b" * 33, "ts=1700000000" + "0" * 9000):
                 cam = SimpleNamespace(thumbnail="https://example.invalid/thumb?" + query,
                                       last_record="2022-01-01T00:00:00Z")
                 self.assertIsNone(readings(cam)["snapshot_time"])
             cam.thumbnail = "https://[bad]/thumb?ts=1700000000"
             self.assertIsNone(readings(cam)["snapshot_time"])
+
+    def test_single_integer_stamp_matches_the_utc_age_without_query_text(self):
+        # Blink can supply a relative path. The numeric value is the same one
+        # used to compare a request with a subsequent cache update.
+        cam = SimpleNamespace(thumbnail="/private/photo?token=secret&ts=1700000000")
+        self.assertEqual(_MODULE.thumbnail_epoch(cam.thumbnail), 1700000000)
+        with patch.object(_MODULE.time, "time", return_value=1700000000):
+            data = readings(cam)
+        self.assertEqual(data["snapshot_time"], "2023-11-14T22:13:20+00:00")
+        self.assertNotIn("secret", str(data))
+        self.assertNotIn("/private", str(data))

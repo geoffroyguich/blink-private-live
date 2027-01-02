@@ -380,8 +380,16 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertIs(cell["cards"][-1], picture)
                                 continue
                             self.assertEqual(picture["tap_action"], {"action": "none"})
-                            self.assertIs(cell["cards"][-2], picture)
-                            button = cell["cards"][-1]
+                            self.assertIs(cell["cards"][-3], picture)
+                            button, caption = cell["cards"][-2:]
+                            self.assertIn("snapshot_time", caption["content"])
+                            self.assertIn("mdi:clock-outline", caption["content"])
+                            self.assertNotIn("conditions", caption)
+                            self.assertEqual(caption["type"], "markdown")
+                            self.assertTrue(caption["text_only"])
+                            self.assertIn("snapshot_freshness", caption["content"])
+                            self.assertIn(entity, caption["content"])
+                            self.assertNotIn("tap_action", caption)
                             self.assertEqual(button["name"], "Refresh photo")
                             tap = button["tap_action"]
                             self.assertEqual(tap["target"], {"entity_id": [entity]})
@@ -403,7 +411,9 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             desktop = wide["card"]["cards"][0]["cards"][0]
             self.assertEqual(desktop["name"], "Side Entrance")
             self.assertTrue(desktop["show_name"])
-            self.assertEqual([b["name"] for b in buttons],
+            self.assertEqual([b["type"] for b in buttons],
+                             ["button", "markdown"] if tab["path"] == "home" else [])
+            self.assertEqual([b["name"] for b in buttons if b["type"] == "button"],
                              ["Refresh photo"] if tab["path"] == "home" else [])
 
     def test_no_breakpoints_or_double_players_in_live_subviews(self):
