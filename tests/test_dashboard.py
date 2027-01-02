@@ -27,7 +27,7 @@ def players(node, mode="live"):
         return players(node["card"], mode)
     if node.get("camera_view") == mode:
         return [node["entity"]]
-    return players(node.get("cards", []), mode)
+    return players(node.get("sections", node.get("cards", [])), mode)
 
 
 @unittest.skipIf(config_entries is None, "Home Assistant is not installed")
@@ -220,9 +220,19 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         layout=self.ui.build_dashboard(ids,3,cameras=[(True,n,e) for n,e in zip(names,ids)],
             controls=controls,names={systems[0]:"North",systems[-1]:"South"})
         sec=next(tab for tab in layout["views"] if tab["path"] == "security")
-        self.assertEqual(len(sec["cards"]),2)
-        self.assertEqual(players(sec["cards"][0],"auto"),ids[:2])
-        self.assertEqual(players(sec["cards"][1],"auto"),ids[2:])
+        self.assertEqual(sec["type"], "sections")
+        self.assertEqual(sec["max_columns"], 2)
+        system_section, camera_section = sec["sections"]
+        self.assertEqual(system_section["cards"][0]["heading"], "Blink systems")
+        state_cards = system_section["cards"][1:]
+        self.assertEqual([c["cards"][0]["entity"] for c in state_cards], systems[::2])
+        self.assertFalse(players(system_section, "auto"))
+        self.assertEqual(camera_section["cards"][0]["heading"], "Cameras")
+        for block, entity, name, system in zip(camera_section["cards"][1:], ids, names, systems, strict=True):
+            self.assertEqual(players(block, "auto"), [entity])
+            heading = block["cards"][0]
+            self.assertEqual(heading["heading"], name)
+            self.assertEqual(heading["badges"][0]["entity"], system)
         actions = [c for c in self.walk(sec) if c.get("action")=="perform-action"]
         self.assertEqual(len(actions),10)
         for action in actions:
@@ -239,6 +249,93 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         for key in set(systems) | {b.switch for b in controls.values()}:
             self.assertCountEqual([a["data"]["enabled"] for a in actions if a["data"]["control"]==key],
                                   [True,False])
+
+    def test_security_mode_is_explicit_and_current_mode_is_inert(self):
+        card = self.ui._system_card("alarm_control_panel.hub", "Hub", [("camera.a", "A")])
+        state, disarmed, armed = card["cards"]
+        self.assertEqual(state["type"], "tile")
+        self.assertEqual(state["entity"], "alarm_control_panel.hub")
+        self.assertNotIn("features", state)
+        for key in ("tap_action", "hold_action", "double_tap_action"):
+            self.assertEqual(state[key], {"action": "none"})
+            self.assertEqual(state["icon_" + key], {"action": "none"})
+        for readout, row, active in (("disarmed", disarmed, 0), ("armed_away", armed, 1)):
+            self.assertEqual(row["conditions"], [
+                {"condition": "state", "entity": state["entity"], "state": readout}
+            ])
+            self.assertEqual(row["card"]["type"], "horizontal-stack")
+            modes = row["card"]["cards"]
+            self.assertEqual(len(modes), 2)
+            self.assertEqual(modes[active]["tap_action"], {"action": "none"})
+            self.assertTrue(modes[0]["icon"].startswith("mdi:shield-off"))
+            self.assertTrue(modes[1]["icon"].startswith("mdi:lock"))
+            for mode in modes:
+                for gesture in ("hold_action", "double_tap_action"):
+                    self.assertEqual(mode[gesture], {"action": "none"})
+            tap = modes[1-active]["tap_action"]
+            self.assertEqual(tap["perform_action"], "blink_private_live.set_system_armed")
+            self.assertEqual(tap["data"], {
+                "enabled": not bool(active), "camera": "camera.a", "control": state["entity"]
+            })
+            self.assertIn("entire Blink system", tap["confirmation"]["text"])
+
+    def test_security_confirmations_for_long_system(self):
+        card = self.ui._system_card("alarm_control_panel.hub", "Hub",
+                                    [(f"camera.c{i}", f"Cam {i}") for i in range(9)])
+        actions = [n for n in self.walk(card) if n.get("action") == "perform-action"]
+        self.assertEqual(len(actions), 2)
+        for tap in actions:
+            text = tap["confirmation"]["text"]
+            self.assertIn("Cam 0, Cam 1, Cam 2, Cam 3, Cam 4 and 4 more", text)
+            self.assertIn("hidden", text)
+
+    def test_motion_tile_is_read_only_and_detection_uses_confirmed_setter(self):
+        b = self.ui.Bindings("alarm_control_panel.home", "switch.door", "binary_sensor.door")
+        card = self.ui._security_camera("camera.door", "Door", b, "Home")
+        heading, row = card["cards"]
+        self.assertEqual(heading["heading"], "Door")
+        self.assertEqual(heading["badges"][0]["entity"], b.alarm)
+        self.assertEqual(row["type"], "horizontal-stack")
+        thumbnail, body = row["cards"]
+        self.assertEqual(players(thumbnail, "auto"), ["camera.door"])
+        motion, detector = body["cards"]
+        self.assertEqual((motion["type"], motion["entity"]), ("tile", b.motion))
+        self.assertEqual(motion["tap_action"], {"action": "none"})
+        off, on, other = detector["cards"]
+        for value, variant, enabled in (("off", off, True), ("on", on, False)):
+            self.assertEqual(variant["conditions"], [
+                {"condition": "state", "entity": b.switch, "state": value}])
+            tile = variant["card"]
+            self.assertEqual((tile["type"], tile["entity"]), ("tile", b.switch))
+            tap = tile["tap_action"]
+            self.assertEqual(tap["perform_action"], "blink_private_live.set_camera_motion")
+            self.assertEqual(tap["data"], {
+                "camera": "camera.door", "control": b.switch, "enabled": enabled})
+            self.assertIn("Door", tap["confirmation"]["text"])
+            self.assertIn("one camera", tap["confirmation"]["text"])
+        self.assertCountEqual(other["conditions"][0]["state_not"], ["on", "off"])
+        self.assertNotIn("perform_action", str(other))
+        for tile in (motion, off["card"], on["card"]):
+            for key in ("icon_tap_action", "icon_hold_action", "icon_double_tap_action",
+                        "hold_action", "double_tap_action"):
+                self.assertEqual(tile[key], {"action": "none"})
+
+    def test_partial_security_mapping_keeps_thumbnail_without_borrowing_controls(self):
+        view = self.ui._security_view(
+            [(False, "A", "camera.a"), (True, "B", "camera.b")],
+            {"camera.a": self.ui.Bindings("alarm_control_panel.first", "switch.a"),
+             "camera.b": self.ui.Bindings(motion="binary_sensor.b")},
+            {"alarm_control_panel.first": "blink First"})
+        systems, cameras = view["sections"]
+        self.assertEqual(systems["cards"][1]["cards"][0]["name"], "Blink First")
+        self.assertEqual(players(view, "auto"), ["camera.a", "camera.b"])
+        incomplete = cameras["cards"][2]
+        self.assertNotIn("perform_action", str(incomplete))
+        self.assertNotIn("alarm_control_panel.first", str(incomplete))
+        self.assertIn("System unavailable", str(incomplete))
+        self.assertIn("Detection unavailable", str(incomplete))
+        self.assertIn("binary_sensor.b", str(incomplete))
+        self.assertIn("Motion unavailable", str(cameras["cards"][1]))
 
     def test_missing_security_target_stays_read_only(self):
         layout=self.layout(2,2)
