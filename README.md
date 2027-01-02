@@ -12,7 +12,7 @@ See your Blink cameras in Home Assistant using your existing official Blink inte
 
 ## What's new in v0.1.22
 
-This is the first stable release. It keeps the camera behavior of v0.1.21 and adds [Marketplace validation](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml). The integration manifest has a new version and follows Home Assistant’s field order. Existing users can keep their groups, dashboards and settings.
+This is the first stable release. It keeps the camera behavior of v0.1.21 and adds [Marketplace validation](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml). Marketplace can now group the integration under Cameras. The manifest also identifies its connection to Blink’s cloud. Existing users can keep their groups, dashboards and settings.
 
 ### Snapshot ages and refresh results
 

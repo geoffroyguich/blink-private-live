@@ -5,10 +5,16 @@
     "frontend",
     "lovelace"
   ],
+  "categories": [
+    "security_safety.cameras"
+  ],
   "codeowners": [
     "@geoffroyguich"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "blink",
     "stream"

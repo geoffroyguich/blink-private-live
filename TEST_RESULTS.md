@@ -4,7 +4,7 @@
 
 ## Stable release checks
 
-Version 0.1.22 keeps the v0.1.21 camera and dashboard code. Only the version and key order in the integration manifest changed. See the [regression and startup runs](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) and [HACS and Hassfest checks](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml) on the release commit. Verify the manual ZIP with its own SHA256SUMS.txt.
+Version 0.1.22 keeps the v0.1.21 camera and dashboard code. Only the integration manifest changed inside the component. It now lists the camera category, cloud connectivity and the new version in Home Assistant’s preferred field order. See the [regression and startup runs](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) and [HACS and Hassfest checks](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml) on the release commit. Verify the manual ZIP with its own SHA256SUMS.txt.
 
 ## v0.1.21 baseline
 
