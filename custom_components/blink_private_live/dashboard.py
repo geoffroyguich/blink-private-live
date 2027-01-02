@@ -209,83 +209,128 @@ def _status_card(entity, name):
     return _stack(_stack(left, right, row=True), title=name)
 
 
-def _readout(key, active, off, yes, no):
-    if not key:
-        return "Unavailable"
-    return ("{% if is_state(" + json.dumps(key) + ", '" + active + "') %}" + yes
-            + "{% elif is_state(" + json.dumps(key) + ", '" + off + "') %}" + no
-            + "{% else %}Unavailable{% endif %}")
+def _inert(*, tile=False):
+    """Suppress Lovelace's implicit more-info and switch icon toggle actions."""
+    prefixes = ("", "icon_") if tile else ("",)
+    return {prefix + gesture + "_action": {"action": "none"}
+            for prefix in prefixes for gesture in ("tap", "hold", "double_tap")}
 
 
-def _control(entity, control, label, *, system):
-    """Explicit arm/disarm and on/off. Never toggle an unknown or stale target."""
-    if not control:
-        return _text("System control unavailable" if system else "Motion control unavailable")
-    choices = []
-    for enabled in (True, False):
-        if system:
-            visible = "disarmed" if enabled else "armed_away"
-            action = "Arm system" if enabled else "Disarm system"
-            text = (f"{'Arm' if enabled else 'Disarm'} {label}? This affects the entire Blink "
-                    "system, including any cameras hidden from this dashboard.")
-            icon = "shield-lock-outline" if enabled else "shield-off-outline"
-            service = "set_system_armed"
-        else:
-            visible = "off" if enabled else "on"
-            action = "Enable motion" if enabled else "Disable motion"
-            text = (f"{'Enable' if enabled else 'Disable'} motion detection on {label}? "
-                    "This changes one camera and leaves system arming unchanged.")
-            icon = "motion-sensor" if enabled else "motion-sensor-off"
-            service = "set_camera_motion"
+def _security_tap(camera, control, enabled, text, *, system=False):
+    return {
+        "action": "perform-action",
+        "perform_action": ("blink_private_live.set_system_armed" if system
+                           else "blink_private_live.set_camera_motion"),
+        "data": {"camera": camera, "control": control, "enabled": enabled},
+        "confirmation": {"text": text},
+    }
+
+
+def _when(control, state, card):
+    return {"type": "conditional", "conditions": [
+        {"condition": "state", "entity": control, "state": state}
+    ], "card": card}
+
+
+def _system_card(alarm, label, members):
+    """One state tile per system. Native alarm-modes would skip our confirmation."""
+    names = ", ".join(name for _, name in members[:5])
+    if len(members) > 5:
+        names += f" and {len(members) - 5} more"
+    camera = members[0][0]
+    status = {"type": "tile", "entity": alarm, "name": label,
+              "color": "green", **_inert(tile=True)}
+
+    def mode_button(arm, selected):
         button = {
-            "type": "button", "name": action, "show_state": False,
-            "icon": "mdi:" + icon, "icon_height": "22px",
-            "tap_action": {
-                "action": "perform-action", "perform_action": "blink_private_live." + service,
-                "data": {"camera": entity, "control": control, "enabled": enabled},
-                "confirmation": {"text": text},
-            },
-            "hold_action": {"action": "none"}, "double_tap_action": {"action": "none"},
+            "type": "button", "name": "Arm system" if arm else "Disarm system",
+            "show_name": False, "show_state": False, "icon_height": "32px",
+            "icon": "mdi:lock" if arm else "mdi:shield-off",
+            "color": ("green" if arm else "grey") if selected else "secondary-text",
+            **_inert(),
         }
-        choices.append({"type": "conditional", "conditions": [
-            {"condition": "state", "entity": control, "state": visible}
-        ], "card": button})
-    return _stack(*choices)
+        if selected:
+            button["name"] = "Armed away" if arm else "Disarmed"
+        else:
+            button["icon"] += "-outline"
+            text = (f"{'Arm' if arm else 'Disarm'} {label} ({names})? This affects the entire Blink "
+                    "system, including any cameras hidden from this dashboard.")
+            button["tap_action"] = _security_tap(camera, alarm, arm, text, system=True)
+        return button
+
+    # Both current-mode buttons are inert. Unknown and transitional states
+    # match neither row, leaving just the read-only status.
+    return _stack(status, *(
+        _when(alarm, state, _stack(mode_button(False, not armed),
+                                   mode_button(True, armed), row=True))
+        for state, armed in (("disarmed", False), ("armed_away", True))
+    ))
+
+
+def _detection_card(camera, name, switch):
+    if not switch:
+        return _text("Detection unavailable")
+    variants = []
+    for state, enabled in (("off", True), ("on", False)):
+        text = (f"{'Enable' if enabled else 'Disable'} motion detection on {name}? "
+                "This changes one camera and leaves system arming unchanged.")
+        variants.append(_when(switch, state, {
+            "type": "tile", "entity": switch, "name": "Detection",
+            "icon": "mdi:motion-sensor", "color": "amber", **_inert(tile=True),
+            "tap_action": _security_tap(camera, switch, enabled, text),
+        }))
+    variants.append({"type": "conditional", "conditions": [
+        {"condition": "state", "entity": switch, "state_not": ["on", "off"]}
+    ], "card": _text("Detection unavailable")})
+    return _stack(*variants)
+
+
+def _security_camera(entity, name, binding, label):
+    title = {"type": "heading", "heading": name, "heading_style": "title", **_inert()}
+    if binding.alarm:
+        title["badges"] = [{
+            "type": "entity", "entity": binding.alarm, "name": label,
+            "show_icon": True, "show_state": True, "state_content": "name",
+            "color": "green", **_inert(),
+        }]
+    else:
+        title["heading"] = f"{name} · System unavailable"
+    motion = ({"type": "tile", "name": "Motion", "entity": binding.motion,
+               "color": "amber", **_inert(tile=True)}
+              if binding.motion else _text("Motion unavailable"))
+    controls = _stack(motion, _detection_card(entity, name, binding.switch))
+    return _stack(title, _stack(_thumbnail(entity), controls, row=True))
 
 
 def _security_view(cameras, controls, names):
-    groups = {}
+    """Sections wrap natively. Keep exactly one cached thumbnail per camera."""
+    systems, rows, labels = {}, [], {}
     for _, name, entity in cameras:
         binding = controls.get(entity, Bindings())
-        groups.setdefault(binding.alarm, []).append((entity, name, binding))
-    cards = []
-    for alarm, rows in groups.items():
-        label = names.get(alarm, "System unavailable")
-        if label.startswith("blink "):
-            label = "Blink " + label[6:]
-        body = []
+        alarm = binding.alarm
         if alarm:
-            state = _readout(alarm, "armed_away", "disarmed", "Armed", "Disarmed")
-            members = ", ".join(name for _, name, _ in rows[:5])
-            if len(rows) > 5:
-                members += f" and {len(rows) - 5} more"
-            scope = f"{label} ({members})"
-            body.append(_stack(
-                _text('<ha-icon icon="mdi:shield-outline"></ha-icon> **' + state + '**'),
-                _control(rows[0][0], alarm, scope, system=True), row=True
-            ))
-        else:
-            body.append(_text("The system could not be matched. Reload this dashboard once Blink is available."))
-        for entity, name, binding in rows:
-            motion = _readout(binding.motion, "on", "off", "Detected", "Clear")
-            switch = _readout(binding.switch, "on", "off", "On", "Off")
-            body.append(_stack(
-                _stack(_thumbnail(entity), _text("Motion · **" + motion + "**")),
-                _stack(_text("Detection · **" + switch + "**", title=name),
-                       _control(entity, binding.switch, name, system=False)), row=True
-            ))
-        cards.append(_stack(*body, title=label))
-    return _tab("security", "Security", cards)
+            label = names.get(alarm, "Blink system")
+            labels[alarm] = "Blink " + label[6:] if label.startswith("blink ") else label
+            systems.setdefault(alarm, []).append((entity, name))
+        rows.append((entity, name, binding))
+
+    def section(title, cards, columns):
+        return {"type": "grid", "column_span": 2, "cards": [
+            {"type": "heading", "heading": title, "heading_style": "title",
+             "grid_options": {"columns": "full", "rows": "auto"}},
+            *({**card, "grid_options": {"columns": columns, "rows": "auto"}} for card in cards),
+        ]}
+
+    if not rows:
+        return _tab("security", "Security", [])
+    alarms = [_system_card(key, labels[key], members) for key, members in systems.items()]
+    if not alarms:
+        alarms.append(_text("System controls unavailable. Reload when Blink is available."))
+    tiles = [_security_camera(entity, name, binding, labels.get(binding.alarm))
+             for entity, name, binding in rows]
+    return {"title": "Security", "path": "security", "type": "sections", "max_columns": 2,
+            "sections": [section("Blink systems", alarms, 6 if len(alarms) > 1 else 12),
+                         section("Cameras", tiles, 12)]}
 
 
 def _tab(path, title, cards):
