@@ -1,4 +1,4 @@
-# Blink Private Live 0.1.21 · Private beta
+# Blink Private Live 0.1.21 · Beta lab report
 
 2 January 2027
 
@@ -16,7 +16,9 @@ The local lab used CPython 3.14.11 on Linux x86-64. The integration was tested w
 | 2026.12.4 | 0.26.0 | 430 | Separate library test only |
 | 2026.12.4 | 0.27.0 | 430 | Separate library test only |
 
-These are local results with no skipped tests. The [workflow](.github/workflows/tests.yml) is prepared for the same seven combinations. It has not run on GitHub for this private build. [Reproduction instructions](tests/README.md) are included.
+These are local results with no skipped tests. The [workflow](.github/workflows/tests.yml) tests the same seven combinations. See [GitHub Actions](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) for run results and [the test instructions](tests/README.md) to reproduce the checks.
+
+The attached release ZIP preserves the original test build. All 28 integration files and the regression and startup tests match the tag. The tag adds FFmpeg to the workflow and test instructions because Home Assistant checks for it at startup. This lab report and the source checksums reflect that change. Verify the attached ZIP with the checksum file inside it.
 
 ## Compatibility
 

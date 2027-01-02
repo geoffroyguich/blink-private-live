@@ -38,7 +38,7 @@ jobs:
       - name: Install isolated test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libturbojpeg
+          sudo apt-get install -y --no-install-recommends libturbojpeg ffmpeg
           python -m venv "$RUNNER_TEMP/blink-tests"
           source "$RUNNER_TEMP/blink-tests/bin/activate"
           python -m pip install -r "tests/requirements/$HA_CORE_VERSION.txt" "blinkpy==$BLINKPY_VERSION"

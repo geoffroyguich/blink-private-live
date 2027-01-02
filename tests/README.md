@@ -10,7 +10,7 @@ Use a fresh virtual environment for each combination. The commands below target 
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends libturbojpeg
+sudo apt-get install -y --no-install-recommends libturbojpeg ffmpeg
 python3.14 -m venv .venv
 source .venv/bin/activate
 export HA_CORE_VERSION=2026.12.4
@@ -24,7 +24,7 @@ The runner checks both versions and fails for errors, skips or fewer than 430 te
 
 ## Startup and reload
 
-With BlinkPy 0.25.9, install Core's matching frontend and supporting dependencies, then launch the disposable setup check in a separate process.
+Home Assistant checks for the FFmpeg executable during startup, even with all cameras idle. The installation command above provides it. With BlinkPy 0.25.9, install Core's matching frontend and supporting dependencies, then launch the disposable setup check in a separate process.
 
 ```bash
 python -B tests/setup_probe.py --requirements > .venv/boot-requirements.txt
