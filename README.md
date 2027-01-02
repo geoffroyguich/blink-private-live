@@ -2,15 +2,19 @@
 
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.21 beta**
+**Home Assistant custom integration · v0.1.22**
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
 [Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Previews](#dashboard-previews) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
-**[Guide en français (v0.1.21, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
+**[Guide en français (v0.1.22, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
 
-## What's new in v0.1.21
+## What's new in v0.1.22
+
+This is the first stable release. It keeps the camera behavior of v0.1.21 and adds [Marketplace validation](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml). The integration manifest has a new version and follows Home Assistant’s field order. Existing users can keep their groups, dashboards and settings.
+
+### Snapshot ages and refresh results
 
 Each camera on **Snapshots** now shows the age of its saved photo under **Refresh photo**. The clock uses the same Blink timestamp as **Status** and updates every minute. On phones, the clock icon stands in for the words “Snapshot age”.
 
@@ -112,7 +116,7 @@ Check system arming and each camera’s motion detection separately. Kitchen is 
 
 Set up the official [Blink integration](https://www.home-assistant.io/integrations/blink/) first and check that it shows your cameras. Choose one installation method. If Blink Private Live is already installed, go to [Update](#update).
 
-**This version is a beta.** If it is missing from Marketplace, open **Settings → Devices & services → Marketplace**, choose the Blink Private Live device, enable its **Pre-release** entity and turn on the switch. In HACS, check the available versions and include pre-releases.
+If **Blink Private Live** is missing from Marketplace search, use **Add from link** with the repository address below. You need a Home Assistant administrator account and a GitHub connection in Marketplace. Version 0.1.22 is available without enabling pre-releases.
 
 ### Home Assistant Marketplace
 

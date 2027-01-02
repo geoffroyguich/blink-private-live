@@ -1,15 +1,6 @@
 {
   "domain": "blink_private_live",
   "name": "Blink Private Live",
-  "version": "0.1.21",
-  "config_flow": true,
-  "dependencies": [
-    "blink",
-    "stream"
-  ],
-  "integration_type": "service",
-  "iot_class": "cloud_polling",
-  "requirements": [],
   "after_dependencies": [
     "frontend",
     "lovelace"
@@ -17,6 +8,15 @@
   "codeowners": [
     "@geoffroyguich"
   ],
+  "config_flow": true,
+  "dependencies": [
+    "blink",
+    "stream"
+  ],
   "documentation": "https://github.com/geoffroyguich/blink-private-live",
-  "issue_tracker": "https://github.com/geoffroyguich/blink-private-live/issues"
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/geoffroyguich/blink-private-live/issues",
+  "requirements": [],
+  "version": "0.1.22"
 }
