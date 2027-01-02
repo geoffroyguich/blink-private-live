@@ -1239,6 +1239,8 @@ class LiveTests(LiveCase):
                     break
                 await asyncio.sleep(0.01)
         self.assertIn("; video server: sent no message that takes the sign-in (type 6), first video", relay.last_diagnostics)
+        self.assertEqual(relay.last_protocol, "IMMIS")
+        self.assertEqual(relay.last_evidence, "Video data received")
         shown = [record for record in logs.records if "looked like" in record.getMessage()]
         self.assertEqual([record.levelno for record in shown], [logging.DEBUG])  # it played: for comparing only
         self.video.behaviour = "close"
@@ -1256,6 +1258,8 @@ class LiveTests(LiveCase):
         self.assertIn("before any video", logs.output[0])
         self.assertIn("Garden: what Blink's answer and its video server looked like: BlinkPy ", logs.output[1])
         self.assertIn("sent no whole message at all, it closed the connection", relay.last_diagnostics)
+        self.assertEqual(relay.last_protocol, "IMMIS")
+        self.assertEqual(relay.last_evidence, "No video received")
         self.assertIn("asked once more after the connection ended", relay.last_diagnostics)
         said = " ".join(logs.output) + relay.last_diagnostics + relay.last_detail
         for secret in (TOKEN, SERIAL, "127.0.0.1", "conn4711", "990011", "4242"):
@@ -1275,6 +1279,8 @@ class LiveTests(LiveCase):
         self.assertTrue(relay.unsupported)
         self.assertIn("address: rtsps, a host name of 4 parts outside Blink's domain, port 443, ", relay.last_diagnostics)
         self.assertIn("query: blinkRTSP true; video server: not contacted", relay.last_diagnostics)
+        self.assertEqual(relay.last_protocol, "RTSPS")
+        self.assertEqual(relay.last_evidence, "Unsupported offer")
         self.assertEqual(len(logs.records), 2)
         for private in PRIVATE + ("secret-path",):
             self.assertNotIn(private, " ".join(logs.output) + relay.last_diagnostics)
@@ -1338,6 +1344,8 @@ class LiveTests(LiveCase):
                 await asyncio.sleep(0.01)
         self.assertEqual(relay.last_ended, relay_module.ENDED_FAILED)
         self.assertIn("Blink did not start the live view (code 307)", relay.last_detail)
+        self.assertIsNone(relay.last_protocol)
+        self.assertEqual(relay.last_evidence, "No protocol observed")
         self.assertIn("answer: message, code; address: none in the answer", relay.last_diagnostics)
         said = " ".join(logs.output) + relay.last_detail + relay.last_ended + relay.last_diagnostics
         for private in PRIVATE + ("ACCOUNT-ACCESS-TOKEN", "ACCOUNT-REFRESH-TOKEN", TOKEN, SERIAL):

@@ -209,6 +209,8 @@ class WhiteSessionTests(IsolatedAsyncioTestCase):
         await self.settled(task, rtc.ENDED_VIEWER)
         await self.sent("close")
         self.assertIn("acknowledged", self.direct.diagnostic)
+        self.assertEqual(self.direct.attributes()["last_live_protocol"], "WebRTC")
+        self.assertEqual(self.direct.attributes()["last_live_evidence"], "SDP answer received")
         self.assertEqual(len(self.connects), 1)
         self.assertEqual(len(self.direct.history), 1)
 
@@ -350,6 +352,8 @@ class WhiteSessionTests(IsolatedAsyncioTestCase):
         self.ws.reply("session_created", session_id=SESSION)
         await self.settled(task, rtc.ENDED_FAILED)
         self.assertIn("Timed out", self.direct.detail)
+        self.assertIsNone(self.direct.attributes()["last_live_protocol"])
+        self.assertEqual(self.direct.attributes()["last_live_evidence"], "No SDP answer")
         await self.sent("close")
 
     async def test_timeout_after_activation_stops_once(self):

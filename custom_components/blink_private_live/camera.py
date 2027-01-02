@@ -25,6 +25,7 @@ from .const import (
     VIEW_SECONDS,
     WHITE_WEBRTC,
 )
+from .models import family, model_name
 from .relay import ENDED_FAILED, ENDED_UPSTREAM, LocalLiveRelay, StreamFailed
 from .retry import RetryGate
 from .snapshots import Photo, metadata
@@ -40,11 +41,11 @@ except Exception:
 try:
     # The live stream that checks the video server, signs in with the token and
     # ends a live view properly; see live.py.
-    from .live import describe, diagnose, model_name, open_live_stream, tell_blink_done
+    from .live import describe, diagnose, open_live_stream, tell_blink_done
 
     _LIVE_PROBLEM = ""
 except Exception as exc:  # a file of this integration is missing, or BlinkPy is laid out differently
-    describe = diagnose = model_name = open_live_stream = tell_blink_done = None
+    describe = diagnose = open_live_stream = tell_blink_done = None
     _LIVE_PROBLEM = type(exc).__name__
 
 # How long a request for a stream waits for a live view that is just being closed.
@@ -157,12 +158,21 @@ class PrivateLiveCamera(Camera):
         self._attr_supported_features = (
             CameraEntityFeature(0) if _live_view_off() else CameraEntityFeature.STREAM
         )
+        code = model_name(camera)
+        label = family(camera)
+        self._identity = {
+            "blink_model_code": code,
+            "blink_model_family": label,
+            "live_view_path": "Direct WebRTC" if self.direct_white else "Blink relay",
+        }
+        device_model = label if label != "Unknown" else "Camera"
+        if code and code != "unlisted":
+            device_model = f"{label} · {code}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._serial)},
             name=self._attr_name,
             manufacturer="Blink",
-            # Blink's own name for the model family (for example "catalina" or "white").
-            model=(model_name(camera) if model_name is not None else None) or "Camera",
+            model=device_model,
         )
         self._photo = Photo()
         self.retry_gate = RetryGate(self.async_write_ha_state)
@@ -342,6 +352,9 @@ class PrivateLiveCamera(Camera):
             **metadata(self),
             "multiview_retry": self.retry_gate.state if self._attr_supported_features else "unsupported",
             "max_live_cameras": self._live_context.session_lock.limit,
+            **self._identity,
+            "last_live_protocol": self._relay.last_protocol,
+            "last_live_evidence": self._relay.last_evidence,
             "last_live_view": self._relay.last_ended,
             "last_live_view_detail": self._relay.last_detail or _live_view_off(),
             # What Blink's answer and its video server looked like, in the same form
@@ -498,12 +511,15 @@ class DirectWhiteCamera(PrivateLiveCamera):
                 **metadata(self),
                 "max_live_cameras": self._live_context.session_lock.limit,
                 "multiview_retry": "unsupported",
+                **self._identity,
+                "last_live_protocol": None,
+                "last_live_evidence": "Unavailable",
                 "last_live_view": "unavailable",
                 "last_live_view_detail": "White WebRTC needs a complete installation and strict mode",
                 "last_live_view_diagnostics": "direct WebRTC disabled",
                 "live_seconds_last_24h": 0,
             }
-        return {**metadata(self), **self._relay.attributes(),
+        return {**metadata(self), **self._identity, **self._relay.attributes(),
                 "multiview_retry": self.retry_gate.state,
                 "max_live_cameras": self._live_context.session_lock.limit}
 

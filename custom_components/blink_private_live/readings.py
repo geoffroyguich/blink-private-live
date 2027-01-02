@@ -23,18 +23,29 @@ def _number(value: object, low: int, high: int) -> float | None:
     return None
 
 
-def _snapshot_time(thumbnail: object) -> str | None:
-    """Blink's thumbnail timestamp only. Never expose the URL or claim delivery."""
-    if type(thumbnail) is not str or len(thumbnail) > 8192:
+def thumbnail_epoch(thumbnail: object) -> int | None:
+    """Parse a single Blink timestamp. Callers must reject future values."""
+    # urlsplit silently strips embedded tabs and newlines, which could turn a
+    # malformed stamp into a plausible camera time.
+    if (type(thumbnail) is not str or len(thumbnail) > 8192
+            or any(char in thumbnail for char in "\t\r\n")):
         return None
     try:
         query = urlsplit(thumbnail).query
         stamps = parse_qs(query, keep_blank_values=True, max_num_fields=32).get("ts", [])
         if len(stamps) != 1 or not re.fullmatch(r"[1-9][0-9]{9}", stamps[0]):
             return None
-        seconds = int(stamps[0])
-        if seconds > time.time():
-            return None
+        return int(stamps[0])
+    except ValueError:
+        return None
+
+
+def _snapshot_time(thumbnail: object) -> str | None:
+    """Blink's thumbnail timestamp only. Never expose the URL or claim delivery."""
+    seconds = thumbnail_epoch(thumbnail)
+    if seconds is None or seconds > time.time():
+        return None
+    try:
         return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
     except (ValueError, OSError, OverflowError):
         return None

@@ -62,6 +62,7 @@ from .blink_certificate import (
     BLINK_CERTIFICATE_SHA256,
     LISTED_CERTIFICATE_SHA256,
 )
+from .models import model_name
 from .relay import StreamFailed, StreamRefused, StreamUnsupported
 from . import white_relay, white_rtsp
 
@@ -93,10 +94,6 @@ TOKEN_KEYS = ("liveview_token", "liveViewToken", "token")
 COMMAND_KEYS = ("command_id", "commandId")
 INTERVAL_KEYS = ("polling_interval", "pollingIntervalInSeconds")
 
-# Labels from Blink that may appear in a report. Anything else is "unlisted".
-KNOWN_MODELS = frozenset(
-    {"white", "xt", "xt2", "catalina", "sedona", "hawk", "owl", "lotus", "superior", "mini", "doorbell"}
-)
 KNOWN_TRANSPORTS = frozenset({"immis", "rtsps", "rtsp"})
 
 # What a video server has to do before anything is sent to it (VIDEO_SERVER_CHECK).
@@ -151,17 +148,18 @@ def _code(answer: dict) -> str:
     return "no code given"
 
 
-def model_name(camera: Any) -> str | None:
-    """Blink's name for the camera's model family, if it is one of the known ones."""
-    value = getattr(camera, "product_type", None)
-    if not isinstance(value, str) or not value:
-        return None
-    return value.lower() if value.lower() in KNOWN_MODELS else "unlisted"
-
-
 def _transport(server: str) -> str:
     scheme = server.split("://", 1)[0].lower()
     return scheme if scheme in KNOWN_TRANSPORTS else "another transport"
+
+
+def _offer(answer: dict) -> str | None:
+    """Only the scheme in the actual answer. Never the address or an inferred route."""
+    server = answer.get("server")
+    if not isinstance(server, str) or "://" not in server:
+        return None
+    scheme = _transport(server)
+    return scheme.upper() if scheme in KNOWN_TRANSPORTS else "Other"
 
 
 def _sign_in_shape(camera: Any, answer: dict) -> str:
@@ -659,6 +657,7 @@ class _Facts:
         self, camera: Any, answer: dict, send_token: bool, check: str, answer_shape: str | None = None
     ) -> None:
         self.model = model_name(camera)
+        self.offered_protocol = _offer(answer)
         self.route: str | None = None
         self.rtsp_stage: str | None = None
         self.shape = _sign_in_shape(camera, answer)
@@ -1363,6 +1362,7 @@ def _looked_at(error: Exception, camera: Any, answer: dict) -> Exception:
     """Give an error about Blink's answer the line diagnose() would have made of that answer."""
     try:
         serial = str(getattr(camera, "serial", "") or "")
+        error.offered_protocol = _offer(answer)  # type: ignore[attr-defined]
         error.diagnostics = "; ".join(  # type: ignore[attr-defined]
             (
                 f"BlinkPy {_BLINKPY}",

@@ -2,7 +2,7 @@
 
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.19 beta**
+**Home Assistant custom integration · v0.1.21 beta**
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
@@ -10,13 +10,15 @@ See your Blink cameras in Home Assistant using your existing official Blink inte
 
 **[Guide en français (v0.1.17, PDF, 4 pages)](Guide_Blink_Private_Live_v0.1.17_FR.pdf)** · Installation, tableau de bord et création de groupes de caméras.
 
-## What's new in v0.1.19
+## What's new in v0.1.21
 
-**Status** shows a green check for **Online**, a red exclamation mark for **Offline** and an amber warning for missing data. The text remains readable even if your theme changes the colors.
+Each camera on **Snapshots** now shows the age of its saved photo under **Refresh photo**. The clock uses the same Blink timestamp as **Status** and updates every minute. On phones, the clock icon stands in for the words “Snapshot age”.
 
-**Security** adds a [monitoring indicator](#monitoring-indicator) under each thumbnail. It combines the last reported connection, the matching system's arming state and that camera's detection switch. It has no control action. Arming and detection changes still require confirmation.
+After a manual refresh, a [short result](#how-manual-photos-work) appears beside that camera's age or directly below it. If the image arrives first, you may see **Image changed** and **Time pending** alongside the previous age. When Blink supplies a qualifying timestamp, the age, the camera's **New photo** label and the **Recent refreshes** totals update automatically. There is no need to press Refresh again.
 
-The new **Blink Private Live** icon shows three graphite cameras on a turquoise background.
+**Compatibility** starts at Home Assistant Core 2026.11.0. We recommend a current patched December 2026 release for the tested setup. The November releases we tested pin [PyAV 19.0.0](https://pypi.org/project/av/19.0.0/), withdrawn by its maintainers because of an audio decoding issue. Update Home Assistant as a unit. Private Live does not install or replace these libraries.
+
+The dashboard retains the same four tabs, camera groups and security confirmations. Streaming settings and TLS verification are unchanged.
 
 [Full regression suite](tests/README.md) · [GitHub Actions](https://github.com/geoffroyguich/blink-private-live/actions/workflows/tests.yml) · [Apache License 2.0](LICENSE)
 
@@ -24,9 +26,9 @@ The new **Blink Private Live** icon shows three graphite cameras on a turquoise 
 
 | Tab | Address | What you can do |
 | --- | --- | --- |
-| Snapshots | `/blink-multiview/home` | Check cached photos, refresh one camera or request new thumbnails from all visible cameras. |
+| Snapshots | `/blink-multiview/home` | Check photo ages and refresh results. Refresh one camera or request new thumbnails from all visible cameras. |
 | Live View | `/blink-multiview/live` | Tap a photo to watch one camera or choose a group. |
-| Status | `/blink-multiview/status` | Check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal and snapshot age. |
+| Status | `/blink-multiview/status` | Check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal, snapshot age, model family and last live request. |
 | Security | `/blink-multiview/security` | Check monitoring, motion and system status. Change detection or arm or disarm a system after confirmation. |
 
 **Snapshots** shows the camera count, the estimated update time and recent refresh results. Tapping a photo here does nothing. Use **Refresh photo** below a camera to request one picture, or **Refresh all thumbnails** to review and confirm a batch. With a single camera, only the individual button is needed.
@@ -55,7 +57,7 @@ In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroygui
 
 ### Manual installation
 
-Download [Blink_Private_Live_v0.1.19.zip](https://github.com/geoffroyguich/blink-private-live/releases/download/v0.1.19/Blink_Private_Live_v0.1.19.zip). Check its SHA-256 against the [release notes](https://github.com/geoffroyguich/blink-private-live/releases/tag/v0.1.19), then extract it into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
+For a private test, use the supplied `Blink_Private_Live_v0.1.21.zip` and the SHA-256 in its accompanying instructions. Marketplace and HACS list only published builds. For a published version, get the matching ZIP and SHA-256 from [GitHub Releases](https://github.com/geoffroyguich/blink-private-live/releases). Check the hash before extraction, then extract the ZIP into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
 
 ## Set up live view
 
@@ -147,8 +149,23 @@ Status uses cached data from the official Blink integration. The integration che
 | Wi-Fi | Signal strength in dBm. Closer to zero indicates a stronger reported signal. |
 | Sync signal | Raw Blink low-frequency signal level when provided. Displayed separately from Wi-Fi. No assumed conversion to bars, percent or dBm. |
 | Snapshot age | Time since Blink's thumbnail timestamp. An image can change before the timestamp is published. Age alone cannot establish connectivity. |
+| Model family | An estimate based on recognized Blink product codes or a broad device category. Unrecognized codes are hidden. |
+| Last live request | The upstream protocol and evidence from the last completed attempt in this integration session. A restart or reload clears this history. |
 
 Unknown means the data was missing or unsuitable. **No data** indicates that the official integration's data could not be accessed. A failed live view by itself does not prove a camera is offline.
+
+### Camera families and live requests
+
+For example, `catalina` covers both Indoor and Outdoor (3rd gen), `sedona` suggests Outdoor 4 and `orchid` indicates a Video Doorbell with no generation inferred. The code `white` refers to the early Indoor family. A newer camera sold with a white shell can have a different code. Device names, regions and model labels do not select a streaming protocol.
+
+The configured path can be **Blink relay** or **Direct WebRTC**. Before the first completed request, the dashboard reports **No live request yet**. The integration does not probe cameras for this information.
+
+- **IMMIS**, **RTSPS** or **RTSP** identifies the scheme in Blink's reply. **Other** hides unrecognized schemes. An unsupported offer is still reported. This release adds no new transports.
+- **Video data received** means video data reached the integration. The viewer can still encounter a playback issue. **No video received** can also occur if the viewer closed early.
+- **WebRTC · SDP answer received** means Blink answered a direct WebRTC request. The media goes to the browser and the integration cannot check whether it played. If there is no valid answer, the protocol field remains empty.
+- **No protocol observed** means no protocol could be identified for this attempt. It does not establish that the camera is offline.
+
+In Developer Tools → Template, use individual attributes `blink_model_family`, `blink_model_code`, `live_view_path`, `last_live_protocol` and `last_live_evidence`. Never share the full camera state.
 
 ## How manual photos work
 
@@ -156,7 +173,22 @@ Unknown means the data was missing or unsuitable. **No data** indicates that the
 - **Refresh all thumbnails** acts on the visible cameras listed when the page loaded. The confirmation shows the number of cameras. It is independent of the simultaneous live-view limit. The batch continues after leaving the dashboard. Only the batch request asks for confirmation.
 - The queue spaces requests by at least 6.1 seconds for BlinkPy 0.25.9. A five-camera batch takes at least 24 seconds to dispatch. The official Blink integration can take several minutes to publish a new thumbnail or timestamp. A button press can wake a battery camera.
 - The queue skips cameras reported offline or unavailable and cameras already busy in Private Live when checked. It cannot detect every outside viewer. It ignores repeated presses for a camera while the batch runs and for 15 seconds after its individual call returns. A command times out after 35 seconds and an unsent job expires after three minutes. Restarting or unloading cancels queued jobs. No automatic captures or retries were added.
-- **Recent refreshes** counts the latest result per camera. **Changed** means the cached picture bytes changed. It cannot identify what triggered that change. **Pending** includes queued requests and waiting for the cache. **Unconfirmed** means the call timed out or no change was observed within 6½ minutes after it returned. A very similar or unchanged picture can still be current. **Skipped** or **Failed** indicates that a request was skipped or the official action raised an error. Results normally clear after four minutes. Per-camera detail is in the `snapshot_refresh` attribute.
+
+**Recent refreshes** counts each camera once, using its latest accepted request. A batch shares one 15-minute window starting at the button press. A later manual request replaces that camera's result. The regular 15-second cache check can improve an incomplete result without issuing another camera command. The temporary captions disappear together at the first check after expiry. The age stays visible on both **Snapshots** and **Status**. A missing, invalid or future timestamp gives **Unknown**. The age reflects the last timestamp Blink reported, which can lag behind the image you see.
+
+| Caption | Evidence |
+| --- | --- |
+| New photo | The cached image differs from the original and the same check found a valid Blink timestamp later than this camera's request. |
+| Image changed · Time pending | The picture changed, but the timestamp is missing, too early, in the future or otherwise unsuitable. |
+| Time updated · Image unconfirmed | Blink's timestamp advanced past the request. The picture has no comparable change, for example when the initial cache was empty. |
+| Queued or Waiting for photo | The request is waiting to run, is in progress or is waiting for the official cache. |
+| No update confirmed | The service timed out or neither signal arrived within 6½ minutes after the service returned. |
+| Skipped or Request failed | The queue skipped this request or the official action reported an error. |
+| Unavailable | Home Assistant has no usable state for this camera. This warning can appear even without a recent request. |
+
+For example, you refresh two cameras. One shows **New photo**. The other says **Image changed · Time pending** and still shows an age of 3 hours. If the second camera's timestamp catches up during the result window, both cameras show **New photo** and the total reads **2 new photos**. If the timestamp never arrives, the dashboard keeps the last reported age.
+
+A same-second timestamp cannot prove that capture followed the request. Even when both signals agree, a concurrent update from the Blink app could have supplied the newer photo. The existing `snapshot_refresh` attribute remains available. The additional `snapshot_freshness` attribute gives `newer_photo`, `image_only`, `time_only`, `unconfirmed` or an empty value.
 
 ## Live view and larger groups
 
