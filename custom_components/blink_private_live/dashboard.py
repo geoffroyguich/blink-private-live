@@ -181,12 +181,27 @@ def _name(value, fallback):
     return " ".join(value.split())[:96] or fallback
 
 
-# The only substitutions in templates are HA entity IDs, never user-defined labels.
-_STATUS = """{% set e = ENTITY -%}
-{% set status = state_attr(e, 'blink_connectivity') or 'Unknown' -%}
+# Only HA entity IDs enter these templates. Never infer connectivity from idle,
+# or use a cached Online attribute when the source entity is unavailable.
+_REPORT = """{% set e = ENTITY -%}
+{% set status = state_attr(e, 'blink_connectivity') if has_value(e) else none -%}
+"""
+
+# HA supplies the icons and theme colors. Keep the words visible in every theme.
+_STATUS = _REPORT + """\
 {% set stamp = as_timestamp(state_attr(e, 'snapshot_time'), none) -%}
 {% set age = ((as_timestamp(now()) - stamp) / 60) | int if stamp != none else -1 -%}
-{% if is_state(e, 'unavailable') %}**Source unavailable**{% elif status == 'Online' %}Last report · **Online**{% elif status == 'Offline' %}Last report · **Offline**{% else %}**Connection unknown**{% endif %}
+Last report
+
+{% if status == 'Online' -%}
+<ha-alert alert-type="success"><b>Online</b></ha-alert>
+{%- elif status == 'Offline' -%}
+<ha-alert alert-type="error"><b>Offline</b></ha-alert>
+{%- elif is_state(e, 'unavailable') -%}
+<ha-alert alert-type="warning"><b>No data</b></ha-alert>
+{%- else -%}
+<ha-alert alert-type="warning"><b>Unknown</b></ha-alert>
+{%- endif %}
 
 Snapshot age<br>**{% if age < 0 %}Unknown{% elif age < 1 %}Just now{% elif age < 60 %}{{ age }} min ago{% elif age < 1440 %}{{ age // 60 }} h {{ age % 60 }} min ago{% else %}{{ age // 1440 }} d {{ (age % 1440) // 60 }} h ago{% endif %}**"""
 _METRICS = """{% set e = ENTITY -%}
@@ -285,6 +300,33 @@ def _detection_card(camera, name, switch):
     return _stack(*variants)
 
 
+_MONITORING = _REPORT + """\
+{% set system = SYSTEM_STATE -%}
+{% set detection = DETECTION_STATE -%}
+{% if status == 'Offline' -%}
+<ha-alert alert-type="error"><b>Offline</b></ha-alert>
+{%- elif status == 'Online' and system == 'disarmed' -%}
+<ha-alert alert-type="info"><b>Disarmed</b></ha-alert>
+{%- elif status == 'Online' and system == 'armed_away' and detection == 'off' -%}
+<ha-alert alert-type="warning"><b>Detection disabled</b></ha-alert>
+{%- elif status == 'Online' and system == 'armed_away' and detection == 'on' -%}
+<ha-alert alert-type="success"><b>Monitoring</b></ha-alert>
+{%- else -%}
+<ha-alert alert-type="warning"><b>Unknown</b></ha-alert>
+{%- endif %}"""
+
+
+def _monitoring_card(entity, binding):
+    """Summarize the reported settings, independently of the last motion event."""
+    def state(key):
+        return f"states({json.dumps(key)})" if key else "none"
+
+    content = (_MONITORING.replace("ENTITY", json.dumps(entity))
+               .replace("SYSTEM_STATE", state(binding.alarm))
+               .replace("DETECTION_STATE", state(binding.switch)))
+    return {**_text(content), "text_only": True}
+
+
 def _security_camera(entity, name, binding, label):
     title = {"type": "heading", "heading": name, "heading_style": "title", **_inert()}
     if binding.alarm:
@@ -299,7 +341,8 @@ def _security_camera(entity, name, binding, label):
                "color": "amber", **_inert(tile=True)}
               if binding.motion else _text("Motion unavailable"))
     controls = _stack(motion, _detection_card(entity, name, binding.switch))
-    return _stack(title, _stack(_thumbnail(entity), controls, row=True))
+    preview = _stack(_thumbnail(entity), _monitoring_card(entity, binding))
+    return _stack(title, _stack(preview, controls, row=True))
 
 
 def _security_view(cameras, controls, names):
