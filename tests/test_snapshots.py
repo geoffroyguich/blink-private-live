@@ -378,6 +378,10 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("'camera_view': 'live'", str(status))
         for key in ("blink_battery","blink_wifi_dbm","blink_temperature","blink_connectivity","snapshot_time"):
             self.assertIn(key,str(status))
+            if key == "blink_connectivity":
+                self.assertIn(key, str(home))
+                self.assertIn(key, str(live))
+                continue
             if key == "snapshot_time":
                 self.assertIn(key, str(home))
             else:

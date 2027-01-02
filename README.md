@@ -2,21 +2,23 @@
 
 # Blink Private Live
 
-**Home Assistant custom integration · v0.1.22**
+**Home Assistant custom integration · v0.1.23**
 
 See your Blink cameras in Home Assistant using your existing official Blink integration. View cached photos, request fresh thumbnails and watch one camera or a saved group. Blink Multiview uses Home Assistant's built-in cards.
 
-[Open in Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration) · [Previews](#dashboard-previews) · [Install](#install) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
+[Install from the repository](#install) · [Previews](#dashboard-previews) · [Update](#update) · [Create a group](#create-your-first-group) · [Privacy](#privacy-and-compatibility) · [Troubleshooting](#limits-and-troubleshooting)
 
-**[Guide en français (v0.1.22, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
+**[Guide en français (v0.1.23, PDF, 6 pages)](Guide_Blink_Private_Live_FR.pdf)** · Installation, création de groupes et visite illustrée des quatre onglets.
 
-## What's new in v0.1.22
+## What's new in v0.1.23
 
-This is the first stable release. It keeps the camera behavior of v0.1.21 and adds [Marketplace validation](https://github.com/geoffroyguich/blink-private-live/actions/workflows/marketplace.yml). Marketplace can now group the integration under Cameras. The manifest also identifies its connection to Blink’s cloud. Existing users can keep their groups, dashboards and settings.
+- **Enlarge a saved photo.** Tap any thumbnail on **Snapshots** to fill the dashboard width. The image comes from the cache. Opening it sends no camera command.
+- **Spot an offline camera.** A red **Offline** label appears below the photo on **Snapshots** and **Live View** when Blink last reported the camera offline. It also appears below the enlarged photo.
+- **See all cameras at a glance.** The [System overview](#reading-status) at the top of **Status** counts visible cameras by connectivity, monitoring and battery warnings.
 
 ### Snapshot ages and refresh results
 
-Each camera on **Snapshots** now shows the age of its saved photo under **Refresh photo**. The clock uses the same Blink timestamp as **Status** and updates every minute. On phones, the clock icon stands in for the words “Snapshot age”.
+Each camera on **Snapshots** shows the age of its saved photo under **Refresh photo**. The clock uses the same Blink timestamp as **Status** and updates every minute. On phones, the clock icon stands in for the words “Snapshot age”.
 
 After a manual refresh, a [short result](#how-manual-photos-work) appears beside that camera's age or directly below it. If the image arrives first, you may see **Image changed** and **Time pending** alongside the previous age. When Blink supplies a qualifying timestamp, the age, the camera's **New photo** label and the **Recent refreshes** totals update automatically. There is no need to press Refresh again.
 
@@ -30,14 +32,16 @@ The dashboard retains the same four tabs, camera groups and security confirmatio
 
 | Tab | Address | What you can do |
 | --- | --- | --- |
-| Snapshots | `/blink-multiview/home` | Check photo ages and refresh results. Refresh one camera or request new thumbnails from all visible cameras. |
+| Snapshots | `/blink-multiview/home` | Enlarge a saved photo and check its age and refresh result. Refresh one camera or request new thumbnails from all visible cameras. |
 | Live View | `/blink-multiview/live` | Tap a photo to watch one camera or choose a group. |
-| Status | `/blink-multiview/status` | Check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal, snapshot age, model family and last live request. |
+| Status | `/blink-multiview/status` | Read the overview, then check each camera's last reported connection, battery, temperature, Wi-Fi, Sync Module signal, snapshot age, model family and last live request. |
 | Security | `/blink-multiview/security` | Check monitoring, motion and system status. Change detection or arm or disarm a system after confirmation. |
 
-**Snapshots** shows the camera count, the estimated update time and recent refresh results. Tapping a photo here does nothing. Use **Refresh photo** below a camera to request one picture, or **Refresh all thumbnails** to review and confirm a batch. With a single camera, only the individual button is needed.
+**Snapshots** shows the camera count, the estimated update time and recent refresh results. Tap a photo to enlarge the saved image. Use the header arrow or **Back to Snapshots** below the photo to return. On a small screen you may need to scroll. Only the refresh buttons request a new photo. Use **Refresh photo** below a camera to request one picture, or **Refresh all thumbnails** to review and confirm a batch. With a single camera, only the individual button is needed.
 
 **Live View** shows the camera count, the simultaneous limit and the 30-second viewing duration. The photos here are cached until you choose one. There are no refresh controls on this tab. Closing a group with **Back to Live View** returns to the selection screen. The group limit and retry rules still apply.
+
+The **Offline** label reflects the last known report. An old photo, an idle camera or a failed live view alone cannot trigger it. An unavailable source hides the label, so its absence does not prove that a camera is online. The label leaves saved groups and live controls unchanged.
 
 On a narrow phone, swipe the tab bar left to reach **Security**. On both camera tabs, a phone narrower than 768 CSS pixels shows up to two photos per row with the name above each photo. Five cameras occupy three columns on wider screens. The live players within a group keep a single layout when the screen rotates.
 
@@ -45,11 +49,11 @@ On a narrow phone, swipe the tab bar left to reach **Security**. On both camera 
 
 [See all four tabs side by side on desktop and mobile](preview/README.md) · [Skip to installation](#install)
 
-Captured in Home Assistant Core 2026.12.4 with Blink Private Live v0.1.21, six simulated cameras, AI-generated photos and sample readings. No private footage or account data appears in these previews.
+Captured in Home Assistant Core 2026.12.4 with Blink Private Live v0.1.23, six simulated cameras, AI-generated photos and sample readings. No private footage or account data appears in these previews.
 
 ### Snapshots
 
-Refresh one camera or request a batch. Offline cameras are skipped. Kitchen and Driveway have new photos. Front Door has a different image and is still waiting for its timestamp.
+Tap a thumbnail in Snapshots to enlarge the cached image. Refresh one camera or request a batch. The red label identifies Studio as offline. Kitchen and Driveway have new photos. Front Door has a different image and is still waiting for its timestamp.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
@@ -64,7 +68,7 @@ Refresh one camera or request a batch. Offline cameras are skipped. Kitchen and 
 <details>
 <summary><strong>Live View</strong> · Camera groups and live viewing limits</summary>
 
-Choose a camera or a saved group. The limit is four in this example, so **Watch all 6** is locked. Opening the tab alone leaves the cameras idle with preloading off.
+Choose a camera or a saved group. Studio carries the same red Offline label here. The limit is four in this example, so **Watch all 6** is locked. Opening the tab alone leaves the cameras idle with preloading off.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
@@ -81,7 +85,7 @@ Choose a camera or a saved group. The limit is four in this example, so **Watch 
 <details>
 <summary><strong>Status</strong> · Connectivity, battery and last live request</summary>
 
-Check the latest readings, model family and last live request. Studio is offline in the desktop example. The phone view shows the first two cameras.
+The overview shows five cameras online, one offline, three monitoring and one with a low battery. Studio is the offline camera in the desktop example. The phone view shows the first two cameras.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
@@ -114,29 +118,39 @@ Check system arming and each camera’s motion detection separately. Kitchen is 
 
 ## Install
 
-Set up the official [Blink integration](https://www.home-assistant.io/integrations/blink/) first and check that it shows your cameras. Choose one installation method. If Blink Private Live is already installed, go to [Update](#update).
-
-If **Blink Private Live** is missing from Marketplace search, use **Add from link** with the repository address below. You need a Home Assistant administrator account and a GitHub connection in Marketplace. Version 0.1.22 is available without enabling pre-releases.
+Already using Blink Private Live? Go to [Update](#update) and keep your existing integration entry.
 
 ### Home Assistant Marketplace
 
-1. Use the Marketplace link above or open **Settings → Marketplace → Add from link**. Connect GitHub if prompted.
-2. Enter `https://github.com/geoffroyguich/blink-private-live`, then select **Add**. If asked for a type, select **Integration**.
-3. Open **Blink Private Live**, choose **Install**, and restart Home Assistant. Continue with [Set up live view](#set-up-live-view).
+You can add the GitHub repository directly in Home Assistant, even if search does not show it or the web shortcut asks you to choose a server. You need administrator access and a GitHub connection for a custom repository. No Samba, ZIP or YAML is needed.
 
-See [Home Assistant's custom repository instructions](https://www.home-assistant.io/integrations/marketplace/#custom-repositories).
+1. Open **Settings → Devices & services**. Set up the official [Blink integration](https://www.home-assistant.io/integrations/blink/) and check that it lists your cameras. Keep it enabled.
+2. Go to **Settings → Marketplace**. On your first visit, review the community software warning. Accept it if you agree.
+3. Select **Add from link** in the upper right (the chain icon with a plus). Connect GitHub if prompted, then return to **Add from link**.
+4. Paste the following address into **GitHub link** and select **Add**. If a **Type** field appears, choose **Integration** and select **Add** again.
+
+   ```text
+   https://github.com/geoffroyguich/blink-private-live
+   ```
+
+5. Open **Blink Private Live** in Marketplace. Choose **Install**, check the offered version, then confirm **Install**. If the repository was already listed, go straight to this step.
+6. Restart Home Assistant if prompted. Continue with [Set up live view](#set-up-live-view). If setup opens automatically, use that dialog.
+
+The repository address above points to the project root. A release page, ZIP link or branch URL will not work in this field. Keep GitHub connected to receive custom repository updates.
+
+[Home Assistant’s custom repository instructions](https://www.home-assistant.io/integrations/marketplace/#custom-repositories) · [Optional Marketplace shortcut](https://my.home-assistant.io/redirect/marketplace_repository/?owner=geoffroyguich&repository=blink-private-live&category=integration)
 
 ### HACS
 
-In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroyguich/blink-private-live` as an **Integration**. Open **Blink Private Live**, download the release and restart Home Assistant. Continue with setup below. See the [HACS custom repository guide](https://www.hacs.xyz/docs/faq/custom_repositories/).
+If your system still uses HACS, configure the official Blink integration first. In **HACS → ⋮ → Custom repositories**, add `https://github.com/geoffroyguich/blink-private-live` as an **Integration**. Open **Blink Private Live**, download the release and restart Home Assistant. Continue with setup below. See the [HACS custom repository guide](https://www.hacs.xyz/docs/faq/custom_repositories/).
 
 ### Manual installation
 
-Get the release ZIP and its matching SHA-256 from [GitHub Releases](https://github.com/geoffroyguich/blink-private-live/releases). Check the hash before extraction, then extract the ZIP into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
+Use this file-copy method only for a manually managed installation. Configure the official Blink integration first. Get the release ZIP and its matching SHA-256 from [GitHub Releases](https://github.com/geoffroyguich/blink-private-live/releases). Check the hash before extraction, then extract the ZIP into a new folder. From the extracted directory, use `shasum -a 256 -c SHA256SUMS.txt` on macOS or `sha256sum -c SHA256SUMS.txt` on Linux to check the files. Stop on any mismatch. Copy only the complete `custom_components/blink_private_live` folder into `/config/custom_components/`. Confirm that `/config/custom_components/blink_private_live/manifest.json` exists, check the Home Assistant configuration and restart Core.
 
 ## Set up live view
 
-1. Go to **Settings → Devices & services → Add integration → Blink Private Live**.
+1. If setup did not open after installation, go to **Settings → Devices & services → Add integration → Blink Private Live**.
 2. Select **Show Blink Multiview in the admin sidebar**. The default camera limit is **1**. Set it to **2** to try a pair.
 3. Open **Blink Multiview** from the admin sidebar. Home Assistant builds the dashboard from the available cameras. No separate dashboard installation, custom cards or YAML edits are needed.
 4. Open **Live View** and tap a photo to open one live view. Close it before trying **Watch two**. Adjust the simultaneous camera limit in **Configure** when ready. Tap a lock to see whether the limit is too low or a saved camera is missing, hidden or disabled.
@@ -145,7 +159,13 @@ Get the release ZIP and its matching SHA-256 from [GitHub Releases](https://gith
 
 ## Update
 
-Close any live viewers. Use the same installer that manages your copy. Choose the available update in Marketplace or HACS, then fully restart Home Assistant Core. For a manual install, verify the download and replace only the component folder following the manual steps above. Avoid merging files from different versions.
+Close live viewers. Keep both integration entries and update through the same installer that manages your copy.
+
+- **Marketplace** — Go to **Settings → Updates** and select the available Blink Private Live update. A newly published version can take time to appear. You only need to add the repository once.
+- **HACS** — Open the existing repository in HACS and download the update.
+- **Manual files** — Verify the ZIP and replace the complete component folder following the [manual steps](#manual-installation). Avoid merging versions.
+
+After updating, fully restart Home Assistant Core.
 
 Keep your existing integration entry, groups, camera settings and scripts. Your former Cameras bookmark now opens Snapshots. To watch a camera, select **Live View**. Reload the dashboard or reopen the Companion app. The sidebar option controls all four tabs. If you used the temporary separate Status panel in v0.1.12, open **Blink Multiview → Status** instead. User-created dashboards are left in place.
 
@@ -183,7 +203,7 @@ Home Assistant display name overrides can keep a custom label. Leave entity IDs 
 - Compare Status values with the official Blink device pages. Do not wake a camera to investigate an offline report. Check the system badges beside the camera names and confirm each camera has its own thumbnail. Cameras that share a system should show the same badge. A missing control may mean the corresponding official entity is disabled, hidden, unavailable or cannot be matched. Refresh the dashboard when that changes.
 - Compare the indicator below each thumbnail with the [monitoring table](#monitoring-indicator). Leave any offline camera alone.
 - On Security, expect two cameras per row on wide screens and one per row on phones. The Snapshots and Live View tabs retain their existing layouts. Keep security settings unchanged.
-- For a check without camera wakes, leave all photos, buttons and security controls untouched. See [test results](TEST_RESULTS.md) for the checks run in the lab.
+- On **Snapshots**, enlarge a saved photo and return to the grid. Check the red **Offline** label against the last report and compare the overview counts with the camera cards. For a cache-only check, leave the refresh buttons, live controls and security actions untouched. See [test results](TEST_RESULTS.md) for the checks run in the lab.
 
 ## Security controls
 
@@ -213,6 +233,8 @@ Each camera gets its own read-only indicator under its thumbnail. These colors d
 Two online cameras on the same armed system can have different indicators because each has a separate detection switch. **Motion** can show **Clear** while a camera is monitoring. These indicators summarize cached settings and connectivity. They cannot confirm that Blink will deliver a notification or save a recording.
 
 ## Reading Status
+
+**System overview** counts the cameras visible in Blink Multiview. Online, offline and unknown together make up the camera total. **Monitoring** counts online cameras with an armed system and motion detection enabled, using the same rule as [Security](#monitoring-indicator). A shared system can contribute several cameras. **Low battery** counts cameras whose last available battery report says Low, even when the camera is offline. Missing connectivity or battery readings appear separately as unknown. The monitoring and battery counts can overlap with connectivity counts.
 
 Status uses cached data from the official Blink integration. The integration checks local fields every 15 seconds. Opening the tab does not send any new snapshot or live command. The displayed snapshot age advances once a minute.
 

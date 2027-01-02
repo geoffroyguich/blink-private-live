@@ -80,7 +80,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         for path in ("home", "live"):
             self.assertFalse(any(node.get("action") for node in self.walk(empty[path])))
         single = self.layout(1, 1)
-        self.assertEqual(len(single), 4)
+        self.assertEqual(len(single), 5)
+        self.assertEqual(sum(v.get("subview", False) for v in single.values()), 1)
         self.assertNotIn("navigation_path", str(single["live"]))
         self.assertNotIn("Refresh all", str(single["home"]))
         self.assertIn("Refresh photo", str(single["home"]))
@@ -102,7 +103,7 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             session_lock=SimpleNamespace(limit=10))
         board = self.ui.Multiview(hass, context)
         config = await board.async_load(False)
-        for tab in config["views"][:2]:
+        for tab in config["views"]:
             self.assertEqual(players(tab, "auto"), ["camera.item_1"])
             self.assertNotIn("camera.item_2", str(tab))
             self.assertNotIn("camera.item_3", str(tab))
@@ -131,12 +132,14 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
                                        ("status", "Status"), ("security", "Security")])
             for v in views.values():
                 if v.get("subview"):
-                    self.assertEqual(v["back_path"], "/blink-multiview/live")
+                    photo = v["path"].startswith("photo-")
+                    target = "home" if photo else "live"
+                    self.assertEqual(v["back_path"], f"/blink-multiview/{target}")
                     buttons = [node for node in self.walk(v)
                                if node.get("tap_action", {}).get("action") == "navigate"]
                     self.assertEqual([node["tap_action"]["navigation_path"] for node in buttons],
                                      [v["back_path"]])
-                    self.assertIn("Back to Live View", buttons[0]["name"])
+                    self.assertEqual(buttons[0]["name"], "Back to Snapshots" if photo else "Back to Live View")
 
     def test_snapshot_and_live_instructions_belong_to_their_tabs(self):
         views = self.layout(7, 5)
@@ -153,7 +156,8 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(note, snapshots)
         self.assertIn("7 cameras", snapshots)
         self.assertIn("7 cameras", live)
-        self.assertNotIn("tap a photo", snapshots)
+        self.assertIn("tap a photo to enlarge", snapshots)
+        self.assertNotIn("enlarge", live)
         self.assertNotIn("return to cameras", str(views).lower())
 
     def test_snapshot_actions_target_only_photos_and_live_actions_only_open_viewers(self):
@@ -161,6 +165,11 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             views = self.layout(n, 10)
             home, live = views["home"], views["live"]
             for node in self.walk(home):
+                if node.get("action") == "navigate":
+                    route = node["navigation_path"]
+                    self.assertRegex(route, r"^/blink-multiview/photo-[0-9a-f]{24}$")
+                    self.assertTrue(views[route.split("/")[-1]]["subview"])
+                    continue
                 if node.get("action") not in (None, "none"):
                     self.assertEqual(node["action"], "perform-action")
                     self.assertEqual(node["perform_action"], "blink_private_live.refresh_snapshots")
@@ -377,10 +386,11 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertEqual(picture[key], {"action": "none"})
                             if path == "live":
                                 self.assertEqual(picture["tap_action"], {"action": "more-info"})
-                                self.assertIs(cell["cards"][-1], picture)
+                                self.assertIs(cell["cards"][-2], picture)
                                 continue
-                            self.assertEqual(picture["tap_action"], {"action": "none"})
-                            self.assertIs(cell["cards"][-3], picture)
+                            self.assertEqual(picture["tap_action"], {
+                                "action": "navigate", "navigation_path": "/blink-multiview/" + self.ui._photo_path(entity)})
+                            self.assertIs(cell["cards"][-4], picture)
                             button, caption = cell["cards"][-2:]
                             self.assertIn("snapshot_time", caption["content"])
                             self.assertIn("mdi:clock-outline", caption["content"])
@@ -412,9 +422,58 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(desktop["name"], "Side Entrance")
             self.assertTrue(desktop["show_name"])
             self.assertEqual([b["type"] for b in buttons],
-                             ["button", "markdown"] if tab["path"] == "home" else [])
+                             ["conditional", "button", "markdown"] if tab["path"] == "home" else ["conditional"])
             self.assertEqual([b["name"] for b in buttons if b["type"] == "button"],
                              ["Refresh photo"] if tab["path"] == "home" else [])
+
+    def test_enlargement_is_one_inert_cached_photo_and_back_navigation(self):
+        views = self.layout(10, 1)
+        photos = {key: v for key, v in views.items() if key.startswith("photo-")}
+        self.assertEqual(len(photos), len(self.items))
+        for thumbnail in self.walk(views["home"]):
+            if thumbnail.get("type") != "picture-entity":
+                continue
+            photo = photos[thumbnail["tap_action"]["navigation_path"].split("/")[-1]]
+            self.assertEqual(photo["type"], "panel")
+            self.assertEqual(players(photo, "auto"), [thumbnail["entity"]])
+            self.assertFalse(players(photo))
+            for node in self.walk(photo):
+                self.assertIn(node.get("action"), (None, "none", "navigate"))
+                if node.get("type") == "picture-entity":
+                    self.assertEqual(node["fit_mode"], "contain")
+                    for key in ("tap_action", "hold_action", "double_tap_action"):
+                        self.assertEqual(node[key], {"action": "none"})
+            for forbidden in ("camera_proxy", "token=", "perform_action", "more-info", "retry_live_view"):
+                self.assertNotIn(forbidden, str(photo))
+
+    def test_photo_routes_stay_bound_on_reordering_and_renaming(self):
+        def targets(items):
+            cameras = [(True, f"Room {i}", e) for i, e in enumerate(items)]
+            config = self.ui.build_dashboard(items, 2, cameras=cameras)
+            return {v["path"]: players(v, "auto") for v in config["views"] if v["path"].startswith("photo-")}
+        ids = ["camera.hall", "camera.garage", "camera.room"]
+        routes = targets(ids)
+        self.assertEqual(routes, targets(ids[::-1]))
+        self.assertNotIn(self.ui._photo_path(ids[1]), targets(ids[::2]))
+        for route in routes:
+            self.assertRegex(route, r"^photo-[0-9a-f]{24}$")
+
+    def test_offline_flag_is_local_to_each_still_and_ignores_unavailable(self):
+        views = self.layout(5, 5)
+        for key in ("home", "live", *(k for k in views if k.startswith("photo-"))):
+            page = views[key]
+            pictures = [c["entity"] for c in self.walk(page) if c.get("type") == "picture-entity"]
+            badges = [c for c in self.walk(page) if c.get("type") == "conditional"
+                      and c["card"].get("type") == "markdown"]
+            self.assertEqual(len(badges), len(pictures))
+            for badge, entity in zip(badges, pictures, strict=True):
+                self.assertEqual(badge["conditions"], [
+                    {"condition": "state", "entity": entity, "state_not": ["unknown", "unavailable"]},
+                    {"condition": "state", "entity": entity, "attribute": "blink_connectivity",
+                     "state": "Offline"},
+                ])
+                self.assertIn('alert-type="error"><b>Offline</b>', badge["card"]["content"])
+                self.assertNotIn("action", str(badge))
 
     def test_no_breakpoints_or_double_players_in_live_subviews(self):
         for n in (2,5,10):

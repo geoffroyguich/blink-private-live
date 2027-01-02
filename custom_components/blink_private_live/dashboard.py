@@ -1,6 +1,7 @@
 """Optional generated Lovelace panel. Nothing is persisted in dashboard storage."""
 from __future__ import annotations
 
+from hashlib import blake2s
 import json
 
 from homeassistant.components import frontend
@@ -96,14 +97,41 @@ def _players(items, labels, tiles):
     return _grid(cards)
 
 
+def _photo_path(entity):
+    """Keep names out of the address and preserve the target across reordering."""
+    return "photo-" + blake2s(entity.encode(), digest_size=12).hexdigest()
+
+
+def _offline_badge(entity):
+    """Show only a reported outage, even if an unavailable state retains attributes."""
+    return {"type": "conditional", "conditions": [
+        {"condition": "state", "entity": entity, "state_not": ["unknown", "unavailable"]},
+        {"condition": "state", "entity": entity,
+         "attribute": "blink_connectivity", "state": "Offline"},
+    ], "card": {**_text('<ha-alert alert-type="error"><b>Offline</b></ha-alert>'),
+                "text_only": True}}
+
+
+def _photo_view(entity, name):
+    """One full-width cached still. Neither the photo nor the back button opens a player."""
+    # The native header already names the camera and provides an arrow.
+    # Leave the entire image visible, with a second way back below it.
+    back = {**_button("Back to Snapshots", "home", "arrow-left"), "show_icon": False}
+    return {"type": "panel", "title": name, "path": _photo_path(entity), "subview": True,
+            "back_path": f"/{PATH}/home",
+            "cards": [_stack(_thumbnail(entity), _offline_badge(entity), back)]}
+
+
 def _photo_tile(entity, name, *, phone, refresh):
-    """Use inert cached photos on Snapshots. Only Live View opens a viewer."""
+    """Snapshots opens a larger cached photo. Only Live View opens a viewer."""
     picture = {**_thumbnail(entity), "name": name, "show_name": not phone}
     cards = []
     if phone:
         cards.append({"type": "heading", "heading_style": "title", "heading": name})
-    cards.append(picture)
+    cards.extend((picture, _offline_badge(entity)))
     if refresh:
+        picture["tap_action"] = {"action": "navigate",
+                                 "navigation_path": f"/{PATH}/{_photo_path(entity)}"}
         button = _refresh([entity])
         if phone:
             button["show_icon"] = False
@@ -450,8 +478,48 @@ def _tab(path, title, cards):
             "cards": cards or [_text("No visible Blink Private Live cameras.")]}
 
 
-def _status_view(cameras):
-    return _tab("status", "Status", [_status_card(entity, name) for _, name, entity in cameras])
+def _overview(cameras, controls):
+    """Count visible cameras using the same last reports and bindings as Security."""
+    rows = []
+    for _, _, entity in cameras:
+        binding = controls.get(entity, Bindings())
+        rows.append([entity, binding.alarm or "", binding.switch or ""])
+    return """{% set rows = """ + json.dumps(rows) + """ -%}
+{% set n = namespace(online=0, offline=0, monitoring=0, low=0, missing=0) -%}
+{% for e, alarm, switch in rows -%}
+  {% set status = state_attr(e, 'blink_connectivity') if has_value(e) else none -%}
+  {% set battery = state_attr(e, 'blink_battery') if has_value(e) else none -%}
+  {% if status == 'Online' -%}
+    {% set n.online = n.online + 1 -%}
+    {% if alarm and switch and is_state(alarm, 'armed_away') and is_state(switch, 'on') -%}
+      {% set n.monitoring = n.monitoring + 1 -%}
+    {% endif -%}
+  {% elif status == 'Offline' -%}
+    {% set n.offline = n.offline + 1 -%}
+  {% endif -%}
+  {% if battery == 'Low' -%}
+    {% set n.low = n.low + 1 -%}
+  {% elif battery != 'OK' -%}
+    {% set n.missing = n.missing + 1 -%}
+  {% endif -%}
+{% endfor -%}
+{% set unknown = rows | count - n.online - n.offline -%}
+**System overview** · {{ rows | count }} camera{{ 's' if rows | count != 1 else '' }} · Last reports
+
+<ha-icon icon="mdi:check-circle-outline"></ha-icon> **{{ n.online }} online** · <ha-icon icon="mdi:alert-circle-outline"></ha-icon> **{{ n.offline }} offline**{% if unknown %} · {{ unknown }} unknown{% endif %}
+
+<ha-icon icon="mdi:shield-check-outline"></ha-icon> **{{ n.monitoring }} monitoring** · <ha-icon icon="mdi:battery-alert-variant-outline"></ha-icon> **{{ n.low }} low battery**{% if n.missing %} · {{ n.missing }} battery unknown{% endif %}"""
+
+
+def _status_view(cameras, controls):
+    if not cameras:
+        return _tab("status", "Status", [])
+    cards = [{**_text(_overview(cameras, controls)),
+              "grid_options": {"columns": "full", "rows": "auto"}}]
+    cards.extend({**_status_card(entity, name), "grid_options": {"columns": 12, "rows": "auto"}}
+                 for _, name, entity in cameras)
+    return {"title": "Status", "path": "status", "type": "sections", "max_columns": 3,
+            "sections": [{"type": "grid", "column_span": 3, "cards": cards}]}
 
 
 def _view(path, title, cards, *, subview=False):
@@ -536,8 +604,9 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
 
     if items:
         total = f"**{count} camera{'s' if count != 1 else ''}**"
-        photos.append(_text(f"{total} · Snapshot age uses Blink's timestamp. Updates can take 5 min or more. Results stay for 15 min.\n\n" + _progress(items)))
+        photos.append(_text(f"{total} · Tap a photo to enlarge it. Updates can take 5 min or more. Results stay for 15 min.\n\n" + _progress(items)))
         photos.extend(_photo_grids(items, labels, refresh=True))
+        subviews.extend(_photo_view(entity, labels.get(entity, entity)) for entity in items)
 
         target = "a photo or group" if count > 1 else "a photo"
         hint = f"{total} · Limit **{limit}** · Tap {target} for up to 30 s of live video."
@@ -552,7 +621,7 @@ def build_dashboard(items, limit, *, cameras=None, controls=None, names=None,
 
     return {"title": TITLE, "views": [
         _view("home", "Snapshots", photos), _view("live", "Live View", live),
-        _status_view(cameras), _security_view(cameras, controls or {}, names or {}), *subviews,
+        _status_view(cameras, controls or {}), _security_view(cameras, controls or {}, names or {}), *subviews,
     ]}
 
 

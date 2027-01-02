@@ -2,13 +2,13 @@
 
 [Back to the installation guide](../README.md#install) · [Guide en français (PDF)](../Guide_Blink_Private_Live_FR.pdf)
 
-Captured in Home Assistant Core 2026.12.4 with Blink Private Live v0.1.21, six simulated cameras, AI-generated photos and sample readings. No private footage or account data appears in these previews. Select any image to enlarge it.
+Captured in Home Assistant Core 2026.12.4 with Blink Private Live v0.1.23, six simulated cameras, AI-generated photos and sample readings. No private footage or account data appears in these previews. Select any image to enlarge it.
 
 [Snapshots](#snapshots) · [Live View](#live-view) · [Status](#status) · [Security](#security)
 
 ## Snapshots
 
-Refresh one camera or request a batch. Offline cameras are skipped. Kitchen and Driveway have new photos. Front Door has a different image and is still waiting for its timestamp.
+Tap a thumbnail in Snapshots to enlarge the cached image. Refresh one camera or request a batch. The red label identifies Studio as offline. Kitchen and Driveway have new photos. Front Door has a different image and is still waiting for its timestamp.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
@@ -22,7 +22,7 @@ Refresh one camera or request a batch. Offline cameras are skipped. Kitchen and 
 
 ## Live View
 
-Choose a camera or a saved group. The limit is four in this example, so **Watch all 6** is locked. Opening the tab alone leaves the cameras idle with preloading off.
+Choose a camera or a saved group. Studio carries the same red Offline label here. The limit is four in this example, so **Watch all 6** is locked. Opening the tab alone leaves the cameras idle with preloading off.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>
@@ -36,7 +36,7 @@ Choose a camera or a saved group. The limit is four in this example, so **Watch 
 
 ## Status
 
-Check the latest readings, model family and last live request. Studio is offline in the desktop example. The phone view shows the first two cameras.
+The overview shows five cameras online, one offline, three monitoring and one with a low battery. Studio is the offline camera in the desktop example. The phone view shows the first two cameras.
 
 <table>
   <tr><th width="76%">Desktop</th><th width="24%">Mobile</th></tr>

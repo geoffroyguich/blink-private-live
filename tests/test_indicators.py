@@ -127,3 +127,69 @@ class IndicatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(info.entities, {self.camera, self.system, self.switch})
         self.assertFalse(info.all_states)
         self.assertFalse(info.has_time)
+
+    def overview(self, cameras, bindings):
+        rows = [(False, f"Room {i}", key) for i, key in enumerate(cameras)]
+        view = self.ui._status_view(rows, bindings)
+        card = view["sections"][0]["cards"][0]
+        self.assertEqual(card["grid_options"]["columns"], "full")
+        self.assertNotIn("action", card)
+        self.assertNotIn("Room", card["content"])
+        return Template(card["content"], self.hass)
+
+    async def test_overview_reports_each_visible_camera_once(self):
+        ids = [self.camera, "camera.back", "camera.porch", "camera.office", "camera.deck"]
+        rows = [("Online", "OK"), ("Online", "Low"), ("Offline", "Low"),
+                ("Unknown", None), ("Online", "OK")]
+        for entity, (state, battery) in zip(ids, rows, strict=True):
+            self.set_state(entity, "idle", {"blink_connectivity": state, "blink_battery": battery})
+        self.set_state("switch.back", "off")
+        controls = {self.camera: self.binding,
+                    "camera.back": self.ui.Bindings(self.system, "switch.back"),
+                    "camera.porch": self.binding}
+        summary = self.overview(ids, controls)
+        value = summary.async_render(parse_result=False)
+        for label in ("5 cameras", "3 online", "1 offline", "1 unknown", "1 monitoring",
+                      "2 low battery", "1 battery unknown"):
+            self.assertIn(label, value)
+        self.set_state("switch.back", "on")
+        self.assertIn("2 monitoring", summary.async_render(parse_result=False))
+        self.set_state(self.system, "disarmed")
+        self.assertIn("0 monitoring", summary.async_render(parse_result=False))
+
+    async def test_overview_source_loss_never_reuses_stale_attributes(self):
+        template = self.overview([self.camera], {self.camera: self.binding})
+        for state in ("unknown", "unavailable", None):
+            if state:
+                self.set_state(self.camera, state, {"blink_connectivity": "Offline", "blink_battery": "Low"})
+            else:
+                self.hass.states.async_remove(self.camera)
+            result = template.async_render(parse_result=False)
+            for text in ("1 camera ·", "0 online", "0 offline", "1 unknown", "0 monitoring",
+                         "0 low battery", "1 battery unknown"):
+                self.assertIn(text, result)
+
+    async def test_overview_monitors_only_complete_matching_controls(self):
+        for binding in (self.ui.Bindings(), self.ui.Bindings(self.system), self.ui.Bindings(switch=self.switch)):
+            template = self.overview([self.camera], {self.camera: binding})
+            self.assertIn("0 monitoring", template.async_render(parse_result=False))
+        template = self.overview([self.camera], {self.camera: self.binding})
+        for alarm, switch in (("arming", "on"), ("armed_away", "unknown"), ("unavailable", "on")):
+            self.set_state(self.system, alarm)
+            self.set_state(self.switch, switch)
+            self.assertIn("0 monitoring", template.async_render(parse_result=False))
+
+    async def test_overview_reacts_to_cached_values_without_global_polling(self):
+        self.set_state(self.camera, "idle", {"blink_connectivity": "Online", "blink_battery": "OK"})
+        template = self.overview([self.camera], {self.camera: self.binding, "camera.hidden": self.binding})
+        info = template.async_render_to_info()
+        self.assertEqual(info.entities, {self.camera, self.system, self.switch})
+        self.assertFalse(info.all_states)
+        self.assertFalse(info.has_time)
+        self.assertNotIn("unknown", template.async_render(parse_result=False))
+        self.set_state(self.camera, "idle", {"blink_connectivity": "private text", "blink_battery": "secret"})
+        result = template.async_render(parse_result=False)
+        self.assertIn("1 unknown", result)
+        self.assertIn("1 battery unknown", result)
+        self.assertNotIn("private text", result)
+        self.assertNotIn("secret", result)
